@@ -19,6 +19,7 @@ public final class MaidConfig {
 
     public static ForgeConfigSpec.BooleanValue ENABLE_MAID_CURIOS;
 
+    public static ForgeConfigSpec.BooleanValue ENABLE_MAID_RANDOM_WALK;
     public static ForgeConfigSpec.IntValue MAID_WORK_RANGE;
     public static ForgeConfigSpec.IntValue MAID_IDLE_RANGE;
     public static ForgeConfigSpec.IntValue MAID_SLEEP_RANGE;
@@ -75,6 +76,9 @@ public final class MaidConfig {
 
         builder.comment("When installed Curios mod, whether to enable maid curios slot support");
         ENABLE_MAID_CURIOS = builder.define("EnableMaidCurios", true);
+
+        builder.comment("Allow all maids to wander randomly in both follow and Home modes; does not affect looking around, following or task movement");
+        ENABLE_MAID_RANDOM_WALK = builder.define("EnableMaidRandomWalk", true);
 
         builder.comment("The max range of maid work mode");
         MAID_WORK_RANGE = builder.defineInRange("MaidWorkRange", 12, 3, 64);

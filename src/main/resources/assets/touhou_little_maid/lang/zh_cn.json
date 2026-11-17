@@ -719,6 +719,8 @@
   "config.touhou_little_maid.maid.enable_maid_curios.tooltip": "当安装了 Curios 模组后，是否启用女仆的 Curios 饰品栏支持",
   "config.touhou_little_maid.maid.maid_temptation_item": "吸引女仆的物品",
   "config.touhou_little_maid.maid.maid_temptation_item.tooltip": "这个物品能够吸引女仆",
+  "config.touhou_little_maid.maid.enable_maid_random_walk": "允许女仆随机漫步",
+  "config.touhou_little_maid.maid.enable_maid_random_walk.tooltip": "作用于所有女仆，控制跟随和 Home 模式下的随机漫步。关闭后仍会张望、跟随主人并进行任务移动。多人服务器需在服务端设置。",
   "config.touhou_little_maid.maid.maid_work_range": "女仆工作范围",
   "config.touhou_little_maid.maid.maid_work_range.tooltip": "女仆处于工作模式时的最大范围",
   "config.touhou_little_maid.maid.maid_idle_range": "女仆休息范围",

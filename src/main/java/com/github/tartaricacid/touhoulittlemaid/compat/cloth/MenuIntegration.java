@@ -62,6 +62,11 @@ public class MenuIntegration {
                 .setTooltip(Component.translatable("config.touhou_little_maid.maid.enable_maid_curios.tooltip"))
                 .setSaveConsumer(s -> MaidConfig.ENABLE_MAID_CURIOS.set(s)).build());
 
+        maid.addEntry(entryBuilder.startBooleanToggle(Component.translatable("config.touhou_little_maid.maid.enable_maid_random_walk"), MaidConfig.ENABLE_MAID_RANDOM_WALK.get())
+                .setDefaultValue(MaidConfig.ENABLE_MAID_RANDOM_WALK.getDefault())
+                .setTooltip(Component.translatable("config.touhou_little_maid.maid.enable_maid_random_walk.tooltip"))
+                .setSaveConsumer(MaidConfig.ENABLE_MAID_RANDOM_WALK::set).build());
+
         maid.addEntry(entryBuilder.startIntSlider(Component.translatable("config.touhou_little_maid.maid.maid_work_range"), MaidConfig.MAID_WORK_RANGE.get(), 3, 64)
                 .setDefaultValue(12).setTooltip(Component.translatable("config.touhou_little_maid.maid.maid_work_range.tooltip"))
                 .setSaveConsumer(i -> MaidConfig.MAID_WORK_RANGE.set(i)).build());

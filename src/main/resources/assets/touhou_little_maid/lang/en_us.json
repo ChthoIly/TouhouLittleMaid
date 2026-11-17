@@ -719,6 +719,8 @@
   "config.touhou_little_maid.maid.enable_maid_curios.tooltip": "When installed Curios mod, whether to enable maid curios slot support",
   "config.touhou_little_maid.maid.maid_temptation_item": "Maid Temptation Item",
   "config.touhou_little_maid.maid.maid_temptation_item.tooltip": "The item that can tempt a maid \nUse the registered name of the item directly or write the tag name with # as prefix",
+  "config.touhou_little_maid.maid.enable_maid_random_walk": "Allow Maid Random Wandering",
+  "config.touhou_little_maid.maid.enable_maid_random_walk.tooltip": "Applies to all maids in follow and Home modes. Disabling this still allows looking around, following owners and task movement. Configure this on the server for multiplayer.",
   "config.touhou_little_maid.maid.maid_work_range": "Maid Work Range",
   "config.touhou_little_maid.maid.maid_work_range.tooltip": "The max range of maid work mode",
   "config.touhou_little_maid.maid.maid_idle_range": "Maid Idle Range",
