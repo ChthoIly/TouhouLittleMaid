@@ -25,6 +25,8 @@ public class AnimatedGeoModel implements ILocationModel {
     private final List<AnimatedGeoBone> tacPistolBones;
     private final List<AnimatedGeoBone> tacRifleBones;
     private final List<AnimatedGeoBone> headBones;
+    private final List<AnimatedGeoBone> bladeBones;
+    private final List<AnimatedGeoBone> sheathBones;
 
     @Nullable
     private final AnimatedGeoBone head;
@@ -50,6 +52,8 @@ public class AnimatedGeoModel implements ILocationModel {
         this.tacPistolBones = getLocatorHierarchy("PistolLocator");
         this.tacRifleBones = getLocatorHierarchy("RifleLocator");
         this.headBones = getLocatorHierarchy("Head");
+        this.bladeBones = getLocatorHierarchy("BladeLocator");
+        this.sheathBones = getLocatorHierarchy("SheathLocator");
 
         this.head = bones.get("Head");
         // fixme: 有 hat 部分吗？
@@ -120,6 +124,16 @@ public class AnimatedGeoModel implements ILocationModel {
 
     public List<AnimatedGeoBone> headBones() {
         return headBones;
+    }
+
+    @Override
+    public List<AnimatedGeoBone> bladeBones() {
+        return bladeBones;
+    }
+
+    @Override
+    public List<AnimatedGeoBone> sheathBones() {
+        return sheathBones;
     }
 
     @Nullable
