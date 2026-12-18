@@ -2,6 +2,7 @@ package com.github.tartaricacid.touhoulittlemaid.compat.slashblade;
 
 import com.github.tartaricacid.touhoulittlemaid.client.model.bedrock.BedrockModel;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import com.github.tartaricacid.touhoulittlemaid.geckolib3.core.processor.ILocationBone;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.animated.ILocationModel;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.util.RenderUtils;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -20,6 +21,8 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
+
+import java.util.List;
 
 @OnlyIn(Dist.CLIENT)
 public class SlashBladeRender {
@@ -103,103 +106,114 @@ public class SlashBladeRender {
             WavefrontObject obj = BladeModelManager.getInstance().getModel(bladeState.getModel().orElse(RESOURCE_DEFAULT_MODEL));
             String part = bladeState.isBroken() ? "blade_damaged" : "blade";
 
-            // 装了 True POWER of Maid 时由它自己的图层按招式画刀，TLM 保持腰间渲染路径不争抢
-            if (SlashBladeCompat.isTruePowerOfMaidLoaded()) {
-                renderGeckoWaistBladeAndSheath(maid, model, matrixStack, bufferIn, lightIn, stack, partialTicks, obj, texture, part, true);
-                return;
-            }
+            List<? extends ILocationBone> leftWaistBones = model.leftWaistBones();
+            List<? extends ILocationBone> bladeBones = model.bladeBones();
+            List<? extends ILocationBone> sheathBones = model.sheathBones();
 
-            // 1. 渲染刀鞘：优先 sheathBones()，否则挂左腰
-            if (!model.sheathBones().isEmpty()) {
-                matrixStack.pushPose();
-                if (!RenderUtils.prepMatrixForLocator(matrixStack, model.sheathBones())) {
+            boolean hasLeftWaist = !leftWaistBones.isEmpty();
+            boolean hasBladeBones = !bladeBones.isEmpty();
+            boolean hasSheathBones = !sheathBones.isEmpty();
+
+            // 按 YSM 约定做三段独立判断：腰间合体、独立刀身、独立刀鞘各自按定位点缩放决定是否渲染
+            boolean leftWaistTerminalZero = hasLeftWaist && isBoneScaleZero(leftWaistBones.get(leftWaistBones.size() - 1));
+
+            // 1. 腰间合体（鞘 + 刀）
+            if (hasLeftWaist) {
+                if (!isLocatorHidden(leftWaistBones)) {
+                    matrixStack.pushPose();
+                    RenderUtils.prepMatrixForLocator(matrixStack, leftWaistBones);
+                    matrixStack.translate(0, 0, -0.7);
                     matrixStack.scale(0.01F, 0.01F, 0.01F);
                     matrixStack.mulPose(Axis.YP.rotationDegrees(-90));
                     matrixStack.mulPose(Axis.ZP.rotationDegrees(180));
-                    BladeRenderState.renderOverrided(stack, obj, "sheath", texture, matrixStack, bufferIn, lightIn);
-                    BladeRenderState.renderOverridedLuminous(stack, obj, "sheath_luminous", texture, matrixStack, bufferIn, lightIn);
+                    renderWaistCombined(maid, matrixStack, bufferIn, lightIn, stack, partialTicks, obj, texture, part, !hasBladeBones);
+                    matrixStack.popPose();
                 }
-                matrixStack.popPose();
-            } else {
+            } else if (!hasBladeBones && !hasSheathBones) {
                 matrixStack.pushPose();
-                applyGeckoLeftWaistTransform(model, matrixStack);
+                matrixStack.translate(-0.25, 1.25, 0);
+                matrixStack.mulPose(Axis.XP.rotationDegrees(20));
+                matrixStack.translate(0, 0, -0.7);
+                matrixStack.scale(0.01F, 0.01F, 0.01F);
+                matrixStack.mulPose(Axis.YP.rotationDegrees(-90));
+                matrixStack.mulPose(Axis.ZP.rotationDegrees(180));
+                renderWaistCombined(maid, matrixStack, bufferIn, lightIn, stack, partialTicks, obj, texture, part, true);
+                matrixStack.popPose();
+            }
+
+            // 2. 独立刀身：有 bladeBones() 时按其自身缩放渲染；
+            // 拿不到 bladeBones() 时，若处于招式状态且 leftWaistBones() 末端骨骼已缩为 0（YSM 出鞘信号），退化到 rightHandBones()
+            if (hasBladeBones) {
+                if (!isLocatorHidden(bladeBones)) {
+                    renderUnsheathedBladeOnBones(bladeBones, matrixStack, bufferIn, lightIn, stack, obj, texture, part);
+                }
+            } else if (leftWaistTerminalZero && !ComboStateRegistry.NONE.getId().equals(bladeState.getComboSeq())) {
+                List<? extends ILocationBone> rightHandBones = model.rightHandBones();
+                if (!rightHandBones.isEmpty() && !isLocatorHidden(rightHandBones)) {
+                    renderUnsheathedBladeOnBones(rightHandBones, matrixStack, bufferIn, lightIn, stack, obj, texture, part);
+                }
+            }
+
+            // 3. 独立刀鞘：有 sheathBones() 时按其自身缩放渲染
+            if (hasSheathBones && !isLocatorHidden(sheathBones)) {
+                matrixStack.pushPose();
+                RenderUtils.prepMatrixForLocator(matrixStack, sheathBones);
+                matrixStack.translate(0, 0.025, -0.6);
+                matrixStack.scale(0.01F, 0.01F, 0.01F);
+                matrixStack.mulPose(Axis.YP.rotationDegrees(-90));
+                matrixStack.mulPose(Axis.ZP.rotationDegrees(180));
                 BladeRenderState.renderOverrided(stack, obj, "sheath", texture, matrixStack, bufferIn, lightIn);
                 BladeRenderState.renderOverridedLuminous(stack, obj, "sheath_luminous", texture, matrixStack, bufferIn, lightIn);
                 matrixStack.popPose();
             }
-
-            // 2. 渲染刀身：优先 bladeBones()；拿不到骨骼时若招式进行中退化到 rightHandBones()；待机时归鞘于腰间
-            boolean inCombo = !ComboStateRegistry.NONE.getId().equals(bladeState.getComboSeq());
-            if (!model.bladeBones().isEmpty()) {
-                matrixStack.pushPose();
-                if (!RenderUtils.prepMatrixForLocator(matrixStack, model.bladeBones())) {
-                    matrixStack.scale(0.01F, 0.01F, 0.01F);
-                    matrixStack.mulPose(Axis.YP.rotationDegrees(-90));
-                    matrixStack.mulPose(Axis.ZP.rotationDegrees(180));
-                    BladeRenderState.renderOverrided(stack, obj, part, texture, matrixStack, bufferIn, lightIn);
-                    BladeRenderState.renderOverridedLuminous(stack, obj, part + "_luminous", texture, matrixStack, bufferIn, lightIn);
-                }
-                matrixStack.popPose();
-            } else if (inCombo && !model.rightHandBones().isEmpty()) {
-                matrixStack.pushPose();
-                if (!RenderUtils.prepMatrixForLocator(matrixStack, model.rightHandBones())) {
-                    matrixStack.translate(0, -0.0625, -0.1);
-                    matrixStack.scale(0.01F, 0.01F, 0.01F);
-                    matrixStack.mulPose(Axis.YP.rotationDegrees(-90));
-                    BladeRenderState.renderOverrided(stack, obj, part, texture, matrixStack, bufferIn, lightIn);
-                    BladeRenderState.renderOverridedLuminous(stack, obj, part + "_luminous", texture, matrixStack, bufferIn, lightIn);
-                }
-                matrixStack.popPose();
-            } else if (!model.sheathBones().isEmpty()) {
-                matrixStack.pushPose();
-                if (!RenderUtils.prepMatrixForLocator(matrixStack, model.sheathBones())) {
-                    matrixStack.scale(0.01F, 0.01F, 0.01F);
-                    matrixStack.mulPose(Axis.YP.rotationDegrees(-90));
-                    matrixStack.mulPose(Axis.ZP.rotationDegrees(180));
-                    BladeRenderState.renderOverrided(stack, obj, part, texture, matrixStack, bufferIn, lightIn);
-                    BladeRenderState.renderOverridedLuminous(stack, obj, part + "_luminous", texture, matrixStack, bufferIn, lightIn);
-                }
-                matrixStack.popPose();
-            } else {
-                renderGeckoWaistBladeAndSheath(maid, model, matrixStack, bufferIn, lightIn, stack, partialTicks, obj, texture, part, false);
-            }
         });
     }
 
-    private static void renderGeckoWaistBladeAndSheath(LivingEntity maid, ILocationModel model, PoseStack matrixStack,
-                                                       MultiBufferSource bufferIn, int lightIn, ItemStack stack,
-                                                       float partialTicks, WavefrontObject obj, ResourceLocation texture,
-                                                       String part, boolean renderSheath) {
+    private static void renderWaistCombined(LivingEntity maid, PoseStack matrixStack, MultiBufferSource bufferIn,
+                                            int lightIn, ItemStack stack, float partialTicks, WavefrontObject obj,
+                                            ResourceLocation texture, String part, boolean allowSwingSweep) {
+        BladeRenderState.renderOverrided(stack, obj, "sheath", texture, matrixStack, bufferIn, lightIn);
+        BladeRenderState.renderOverridedLuminous(stack, obj, "sheath_luminous", texture, matrixStack, bufferIn, lightIn);
+        if (allowSwingSweep) {
+            long time = getSwingElapsedTicks(maid);
+            if (time >= 0 && time < 5) {
+                float i = time + partialTicks;
+                matrixStack.translate(0, 0, -0.5 / 0.007);
+                matrixStack.mulPose(Axis.YP.rotationDegrees(60 + i * 48));
+                matrixStack.mulPose(Axis.XP.rotationDegrees(90));
+            }
+        }
+        BladeRenderState.renderOverrided(stack, obj, part, texture, matrixStack, bufferIn, lightIn);
+        BladeRenderState.renderOverridedLuminous(stack, obj, part + "_luminous", texture, matrixStack, bufferIn, lightIn);
+    }
+
+    private static void renderUnsheathedBladeOnBones(List<? extends ILocationBone> bones, PoseStack matrixStack,
+                                                     MultiBufferSource bufferIn, int lightIn, ItemStack stack,
+                                                     WavefrontObject obj, ResourceLocation texture, String part) {
         matrixStack.pushPose();
-        applyGeckoLeftWaistTransform(model, matrixStack);
-        if (renderSheath) {
-            BladeRenderState.renderOverrided(stack, obj, "sheath", texture, matrixStack, bufferIn, lightIn);
-            BladeRenderState.renderOverridedLuminous(stack, obj, "sheath_luminous", texture, matrixStack, bufferIn, lightIn);
-        }
-        long time = getSwingElapsedTicks(maid);
-        if (time >= 0 && time < 5) {
-            float i = time + partialTicks;
-            matrixStack.translate(0, 0, -0.5 / 0.007);
-            matrixStack.mulPose(Axis.YP.rotationDegrees(60 + i * 48));
-            matrixStack.mulPose(Axis.XP.rotationDegrees(90));
-        }
+        RenderUtils.prepMatrixForLocator(matrixStack, bones);
+        matrixStack.translate(0, 0.035, 0);
+        matrixStack.scale(0.01F, 0.01F, 0.01F);
+        matrixStack.mulPose(Axis.YP.rotationDegrees(-90));
+        matrixStack.mulPose(Axis.XP.rotationDegrees(180));
         BladeRenderState.renderOverrided(stack, obj, part, texture, matrixStack, bufferIn, lightIn);
         BladeRenderState.renderOverridedLuminous(stack, obj, part + "_luminous", texture, matrixStack, bufferIn, lightIn);
         matrixStack.popPose();
     }
 
-    private static void applyGeckoLeftWaistTransform(ILocationModel model, PoseStack matrixStack) {
-        // 主手的刀渲染在左边
-        if (!model.leftWaistBones().isEmpty()) {
-            translateToWaist(HumanoidArm.LEFT, matrixStack, model);
-        } else {
-            matrixStack.translate(-0.25, 1.25, 0);
-            matrixStack.mulPose(Axis.XP.rotationDegrees(20));
+    private static boolean isBoneScaleZero(ILocationBone bone) {
+        return Math.abs(bone.getScaleX()) <= 1e-4F
+                && Math.abs(bone.getScaleY()) <= 1e-4F
+                && Math.abs(bone.getScaleZ()) <= 1e-4F;
+    }
+
+    private static boolean isLocatorHidden(List<? extends ILocationBone> bones) {
+        for (ILocationBone bone : bones) {
+            if (isBoneScaleZero(bone)) {
+                return true;
+            }
         }
-        matrixStack.translate(0, 0, -0.7);
-        matrixStack.scale(0.01F, 0.01F, 0.01F);
-        matrixStack.mulPose(Axis.YP.rotationDegrees(-90));
-        matrixStack.mulPose(Axis.ZP.rotationDegrees(180));
+        return false;
     }
 
     private static long getSwingElapsedTicks(LivingEntity maid) {
