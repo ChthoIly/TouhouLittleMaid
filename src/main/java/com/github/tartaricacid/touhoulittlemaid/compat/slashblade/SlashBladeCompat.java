@@ -45,6 +45,14 @@ public class SlashBladeCompat {
         return defaultCooldown;
     }
 
+    public static boolean hasRangedSlashArts(EntityMaid maid) {
+        return LOADED && !TRUE_POWER_LOADED && SlashBladeInnerCompat.hasRangedSlashArts(maid);
+    }
+
+    public static boolean tryRangedSlashArts(EntityMaid maid, LivingEntity target) {
+        return LOADED && !TRUE_POWER_LOADED && SlashBladeInnerCompat.tryRangedSlashArts(maid, target);
+    }
+
     public static void tickSlashBlade(EntityMaid maid) {
         if (LOADED && !TRUE_POWER_LOADED && !maid.level.isClientSide) {
             SlashBladeInnerCompat.tickSlashBlade(maid);

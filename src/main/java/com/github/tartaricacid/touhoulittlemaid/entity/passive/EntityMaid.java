@@ -335,6 +335,11 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
     private int climbFallDelayTicks = 0;
 
     /**
+     * 拔刀剑剑技冷却截止时刻（仅服务端）
+     */
+    private long slashBladeArtsCooldownEndTick = 0L;
+
+    /**
      * 客户端最近一次收到拔刀剑挥手包的时刻，用于腰间横扫动画计时
      */
     private long slashBladeClientSwingTime = -1L;
@@ -1979,6 +1984,14 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
         }
         MobEffectInstance miningFatigue = this.getEffect(MobEffects.DIG_SLOWDOWN);
         return miningFatigue != null ? 6 + (1 + miningFatigue.getAmplifier()) * 2 : 6;
+    }
+
+    public long getSlashBladeArtsCooldownEndTick() {
+        return this.slashBladeArtsCooldownEndTick;
+    }
+
+    public void setSlashBladeArtsCooldownEndTick(long tick) {
+        this.slashBladeArtsCooldownEndTick = tick;
     }
 
     public long getSlashBladeClientSwingTime() {
