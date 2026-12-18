@@ -1,6 +1,7 @@
 package com.github.tartaricacid.touhoulittlemaid.compat.slashblade;
 
 import com.github.tartaricacid.touhoulittlemaid.client.model.bedrock.BedrockModel;
+import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.animated.ILocationModel;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.util.RenderUtils;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -59,86 +60,83 @@ public class SlashBladeRender {
     }
 
     public static void renderMaidMainhandSlashBlade(Mob maid, BedrockModel<Mob> model, PoseStack matrixStack, MultiBufferSource bufferIn, int lightIn, ItemStack stack, float partialTicks) {
-        if (stack.getItem() instanceof ItemSlashBlade) {
-            matrixStack.pushPose();
-            // 主手的刀渲染在左边
-            if (model.hasWaistPositioningModel(HumanoidArm.LEFT)) {
-                model.translateToPositioningWaist(HumanoidArm.LEFT, matrixStack);
-            } else {
-                matrixStack.translate(0.25, 0.85, 0);
-                matrixStack.mulPose(Axis.XP.rotationDegrees(-20));
-            }
-            matrixStack.translate(0, 0, -0.5);
-            matrixStack.scale(0.007F, 0.007F, 0.007F);
-            matrixStack.mulPose(Axis.YP.rotationDegrees(90));
-            if (stack.isEmpty()) {
-                return;
-            }
-            stack.getCapability(CapabilitySlashBlade.BLADESTATE).ifPresent(bladeState -> {
-                ResourceLocation texture = bladeState.getTexture().orElse(RESOURCE_DEFAULT_TEXTURE);
-                WavefrontObject obj = BladeModelManager.getInstance().getModel(bladeState.getModel().orElse(RESOURCE_DEFAULT_MODEL));
-                String part;
-                if (bladeState.isBroken()) {
-                    part = "blade_damaged";
-                } else {
-                    part = "blade";
-                }
-                BladeRenderState.renderOverrided(stack, obj, "sheath", texture, matrixStack, bufferIn, lightIn);
-                BladeRenderState.renderOverridedLuminous(stack, obj, "sheath_luminous", texture, matrixStack, bufferIn, lightIn);
-                long time = maid.level.getGameTime() - bladeState.getLastActionTime();
-                if (time < 5) {
-                    float i = time + partialTicks;
-                    matrixStack.translate(0, 0, -0.5 / 0.007);
-                    matrixStack.mulPose(Axis.YP.rotationDegrees(60 + i * 48));
-                    matrixStack.mulPose(Axis.XP.rotationDegrees(90));
-                }
-                BladeRenderState.renderOverrided(stack, obj, part, texture, matrixStack, bufferIn, lightIn);
-                BladeRenderState.renderOverridedLuminous(stack, obj, part + "_luminous", texture, matrixStack, bufferIn, lightIn);
-            });
-            matrixStack.popPose();
+        if (stack.isEmpty() || !(stack.getItem() instanceof ItemSlashBlade)) {
+            return;
         }
+        matrixStack.pushPose();
+        // 主手的刀渲染在左边
+        if (model.hasWaistPositioningModel(HumanoidArm.LEFT)) {
+            model.translateToPositioningWaist(HumanoidArm.LEFT, matrixStack);
+        } else {
+            matrixStack.translate(0.25, 0.85, 0);
+            matrixStack.mulPose(Axis.XP.rotationDegrees(-20));
+        }
+        matrixStack.translate(0, 0, -0.5);
+        matrixStack.scale(0.007F, 0.007F, 0.007F);
+        matrixStack.mulPose(Axis.YP.rotationDegrees(90));
+        stack.getCapability(CapabilitySlashBlade.BLADESTATE).ifPresent(bladeState -> {
+            ResourceLocation texture = bladeState.getTexture().orElse(RESOURCE_DEFAULT_TEXTURE);
+            WavefrontObject obj = BladeModelManager.getInstance().getModel(bladeState.getModel().orElse(RESOURCE_DEFAULT_MODEL));
+            String part = bladeState.isBroken() ? "blade_damaged" : "blade";
+            BladeRenderState.renderOverrided(stack, obj, "sheath", texture, matrixStack, bufferIn, lightIn);
+            BladeRenderState.renderOverridedLuminous(stack, obj, "sheath_luminous", texture, matrixStack, bufferIn, lightIn);
+            long time = getSwingElapsedTicks(maid);
+            if (time >= 0 && time < 5) {
+                float i = time + partialTicks;
+                matrixStack.translate(0, 0, -0.5 / 0.007);
+                matrixStack.mulPose(Axis.YP.rotationDegrees(60 + i * 48));
+                matrixStack.mulPose(Axis.XP.rotationDegrees(90));
+            }
+            BladeRenderState.renderOverrided(stack, obj, part, texture, matrixStack, bufferIn, lightIn);
+            BladeRenderState.renderOverridedLuminous(stack, obj, part + "_luminous", texture, matrixStack, bufferIn, lightIn);
+        });
+        matrixStack.popPose();
     }
 
     public static void renderMaidMainhandSlashBlade(LivingEntity maid, ILocationModel model, PoseStack matrixStack, MultiBufferSource bufferIn, int lightIn, ItemStack stack, float partialTicks) {
-        if (stack.getItem() instanceof ItemSlashBlade) {
-            matrixStack.pushPose();
-            // 主手的刀渲染在左边
-            if (!model.leftWaistBones().isEmpty()) {
-                translateToWaist(HumanoidArm.LEFT, matrixStack, model);
-            } else {
-                matrixStack.translate(-0.25, 1.25, 0);
-                matrixStack.mulPose(Axis.XP.rotationDegrees(20));
-            }
-            matrixStack.translate(0, 0, -0.7);
-            matrixStack.scale(0.01F, 0.01F, 0.01F);
-            matrixStack.mulPose(Axis.YP.rotationDegrees(-90));
-            matrixStack.mulPose(Axis.ZP.rotationDegrees(180));
-            if (stack.isEmpty()) {
-                return;
-            }
-            stack.getCapability(CapabilitySlashBlade.BLADESTATE).ifPresent(bladeState -> {
-                ResourceLocation texture = bladeState.getTexture().orElse(RESOURCE_DEFAULT_TEXTURE);
-                WavefrontObject obj = BladeModelManager.getInstance().getModel(bladeState.getModel().orElse(RESOURCE_DEFAULT_MODEL));
-                String part;
-                if (bladeState.isBroken()) {
-                    part = "blade_damaged";
-                } else {
-                    part = "blade";
-                }
-                BladeRenderState.renderOverrided(stack, obj, "sheath", texture, matrixStack, bufferIn, lightIn);
-                BladeRenderState.renderOverridedLuminous(stack, obj, "sheath_luminous", texture, matrixStack, bufferIn, lightIn);
-                long time = maid.level.getGameTime() - bladeState.getLastActionTime();
-                if (time < 5) {
-                    float i = time + partialTicks;
-                    matrixStack.translate(0, 0, -0.5 / 0.007);
-                    matrixStack.mulPose(Axis.YP.rotationDegrees(60 + i * 48));
-                    matrixStack.mulPose(Axis.XP.rotationDegrees(90));
-                }
-                BladeRenderState.renderOverrided(stack, obj, part, texture, matrixStack, bufferIn, lightIn);
-                BladeRenderState.renderOverridedLuminous(stack, obj, part + "_luminous", texture, matrixStack, bufferIn, lightIn);
-            });
-            matrixStack.popPose();
+        if (stack.isEmpty() || !(stack.getItem() instanceof ItemSlashBlade)) {
+            return;
         }
+        matrixStack.pushPose();
+        // 主手的刀渲染在左边
+        if (!model.leftWaistBones().isEmpty()) {
+            translateToWaist(HumanoidArm.LEFT, matrixStack, model);
+        } else {
+            matrixStack.translate(-0.25, 1.25, 0);
+            matrixStack.mulPose(Axis.XP.rotationDegrees(20));
+        }
+        matrixStack.translate(0, 0, -0.7);
+        matrixStack.scale(0.01F, 0.01F, 0.01F);
+        matrixStack.mulPose(Axis.YP.rotationDegrees(-90));
+        matrixStack.mulPose(Axis.ZP.rotationDegrees(180));
+        stack.getCapability(CapabilitySlashBlade.BLADESTATE).ifPresent(bladeState -> {
+            ResourceLocation texture = bladeState.getTexture().orElse(RESOURCE_DEFAULT_TEXTURE);
+            WavefrontObject obj = BladeModelManager.getInstance().getModel(bladeState.getModel().orElse(RESOURCE_DEFAULT_MODEL));
+            String part = bladeState.isBroken() ? "blade_damaged" : "blade";
+            BladeRenderState.renderOverrided(stack, obj, "sheath", texture, matrixStack, bufferIn, lightIn);
+            BladeRenderState.renderOverridedLuminous(stack, obj, "sheath_luminous", texture, matrixStack, bufferIn, lightIn);
+            long time = getSwingElapsedTicks(maid);
+            if (time >= 0 && time < 5) {
+                float i = time + partialTicks;
+                matrixStack.translate(0, 0, -0.5 / 0.007);
+                matrixStack.mulPose(Axis.YP.rotationDegrees(60 + i * 48));
+                matrixStack.mulPose(Axis.XP.rotationDegrees(90));
+            }
+            BladeRenderState.renderOverrided(stack, obj, part, texture, matrixStack, bufferIn, lightIn);
+            BladeRenderState.renderOverridedLuminous(stack, obj, part + "_luminous", texture, matrixStack, bufferIn, lightIn);
+        });
+        matrixStack.popPose();
+    }
+
+    private static long getSwingElapsedTicks(LivingEntity maid) {
+        if (maid instanceof EntityMaid entityMaid) {
+            long swingTime = entityMaid.getSlashBladeClientSwingTime();
+            if (swingTime < 0) {
+                return -1;
+            }
+            return maid.level.getGameTime() - swingTime;
+        }
+        return -1;
     }
 
     public static void renderMaidOffhandSlashBlade(BedrockModel<?> model, PoseStack matrixStack, MultiBufferSource bufferIn, int lightIn, ItemStack stack) {

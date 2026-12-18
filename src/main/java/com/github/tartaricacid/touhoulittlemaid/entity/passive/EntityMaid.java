@@ -98,6 +98,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffectUtil;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.ai.Brain;
@@ -332,6 +333,11 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
      * 爬梯的计时器，用于在爬梯后的一段时间内禁用摔落伤害
      */
     private int climbFallDelayTicks = 0;
+
+    /**
+     * 客户端最近一次收到拔刀剑挥手包的时刻，用于腰间横扫动画计时
+     */
+    private long slashBladeClientSwingTime = -1L;
 
     protected EntityMaid(EntityType<EntityMaid> type, Level world) {
         super(type, world);
@@ -1953,7 +1959,30 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
 
     @Override
     public void swing(InteractionHand pHand) {
+        if (this.level.isClientSide && pHand == InteractionHand.MAIN_HAND
+                && SlashBladeCompat.isSlashBladeItem(getItemInHand(pHand))) {
+            this.slashBladeClientSwingTime = this.level.getGameTime();
+            // 客户端收到挥手包时直接设置挥手状态，绕过拔刀剑 onEntitySwing 的时间戳拦截
+            if (!this.swinging || this.swingTime >= this.getCurrentSwingDurationCompat() / 2 || this.swingTime < 0) {
+                this.swingTime = -1;
+                this.swinging = true;
+                this.swingingArm = pHand;
+            }
+            return;
+        }
         super.swing(pHand);
+    }
+
+    private int getCurrentSwingDurationCompat() {
+        if (MobEffectUtil.hasDigSpeed(this)) {
+            return 6 - (1 + MobEffectUtil.getDigSpeedAmplification(this));
+        }
+        MobEffectInstance miningFatigue = this.getEffect(MobEffects.DIG_SLOWDOWN);
+        return miningFatigue != null ? 6 + (1 + miningFatigue.getAmplifier()) * 2 : 6;
+    }
+
+    public long getSlashBladeClientSwingTime() {
+        return this.slashBladeClientSwingTime;
     }
 
     @Override
