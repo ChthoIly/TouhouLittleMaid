@@ -15,10 +15,6 @@ public class SlashBladeCompat {
         return LOADED;
     }
 
-    public static boolean isTruePowerOfMaidLoaded() {
-        return TRUE_POWER_LOADED;
-    }
-
     public static boolean isSlashBladeItem(ItemStack stack) {
         return LOADED && SlashBladeInnerCompat.isSlashBladeItem(stack);
     }
@@ -31,28 +27,31 @@ public class SlashBladeCompat {
     }
 
     public static boolean isComboLocked(EntityMaid maid) {
-        return LOADED && !TRUE_POWER_LOADED && SlashBladeInnerCompat.isComboLocked(maid);
+        return LOADED && SlashBladeInnerCompat.isComboLocked(maid);
     }
 
     public static boolean tryComboAttack(EntityMaid maid, LivingEntity target) {
-        return LOADED && !TRUE_POWER_LOADED && SlashBladeInnerCompat.tryComboAttack(maid, target);
+        return LOADED && SlashBladeInnerCompat.tryComboAttack(maid, target);
     }
 
     public static long getComboAttackCooldown(EntityMaid maid, long defaultCooldown) {
-        if (LOADED && !TRUE_POWER_LOADED) {
+        if (LOADED) {
             return SlashBladeInnerCompat.getComboAttackCooldown(maid, defaultCooldown);
         }
         return defaultCooldown;
     }
 
     public static boolean hasRangedSlashArts(EntityMaid maid) {
-        return LOADED && !TRUE_POWER_LOADED && SlashBladeInnerCompat.hasRangedSlashArts(maid);
+        return LOADED && SlashBladeInnerCompat.hasRangedSlashArts(maid);
     }
 
     public static boolean tryRangedSlashArts(EntityMaid maid, LivingEntity target) {
-        return LOADED && !TRUE_POWER_LOADED && SlashBladeInnerCompat.tryRangedSlashArts(maid, target);
+        return LOADED && SlashBladeInnerCompat.tryRangedSlashArts(maid, target);
     }
 
+    /**
+     * 仅服务端每 tick 交给拔刀剑驱动；装了 True POWER of Maid 时它已在驱动，TLM 让路以免 tickAction 重复执行
+     */
     public static void tickSlashBlade(EntityMaid maid) {
         if (LOADED && !TRUE_POWER_LOADED && !maid.level.isClientSide) {
             SlashBladeInnerCompat.tickSlashBlade(maid);

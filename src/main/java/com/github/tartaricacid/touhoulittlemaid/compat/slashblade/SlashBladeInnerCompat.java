@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.compat.slashblade;
 
+import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MaidConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.TaskFeedAnimal;
 import mods.flammpfeil.slashblade.capability.slashblade.CapabilitySlashBlade;
@@ -18,10 +19,6 @@ import net.minecraft.world.item.ItemStack;
 import java.util.Set;
 
 final class SlashBladeInnerCompat {
-    /**
-     * 剑技释放冷却（tick）
-     */
-    private static final long SLASH_ARTS_COOLDOWN_TICKS = 80L;
     /**
      * 连段中短招式的超时阈值（毫秒）：A1(300ms)、A2(500ms)、A3(600ms)、B1(666ms) 等落在此范围内，
      * 终结技（如 A4 2533ms、C 1966ms）与剑技（priority < 100）保持默认冷却
@@ -128,7 +125,7 @@ final class SlashBladeInnerCompat {
     }
 
     static boolean hasRangedSlashArts(EntityMaid maid) {
-        if (!(maid.level instanceof ServerLevel) || !canUseComboTask(maid)) {
+        if (!(maid.level instanceof ServerLevel) || !canUseComboTask(maid) || !isSlashArtsReady(maid)) {
             return false;
         }
         ItemStack stack = maid.getMainHandItem();
@@ -148,7 +145,7 @@ final class SlashBladeInnerCompat {
     }
 
     static boolean tryRangedSlashArts(EntityMaid maid, LivingEntity target) {
-        if (!(maid.level instanceof ServerLevel) || !canUseComboTask(maid)) {
+        if (!(maid.level instanceof ServerLevel) || !canUseComboTask(maid) || !isSlashArtsReady(maid)) {
             return false;
         }
         ItemStack stack = maid.getMainHandItem();
@@ -190,14 +187,19 @@ final class SlashBladeInnerCompat {
         return ComboStateRegistry.COMBO_A1.getId();
     }
 
+    private static boolean isSlashArtsReady(EntityMaid maid) {
+        return MaidConfig.ENABLE_MAID_SLASH_BLADE_ARTS.get()
+                && maid.level.getGameTime() >= maid.getSlashBladeArtsCooldownEndTick();
+    }
+
     private static boolean canCastSlashArts(EntityMaid maid, ItemStack stack, ISlashBladeState state) {
+        if (!isSlashArtsReady(maid)) {
+            return false;
+        }
         if (state.isBroken() || state.isSealed()) {
             return false;
         }
-        if (!SwordType.from(stack).contains(SwordType.ENCHANTED)) {
-            return false;
-        }
-        return maid.level.getGameTime() >= maid.getSlashBladeArtsCooldownEndTick();
+        return SwordType.from(stack).contains(SwordType.ENCHANTED);
     }
 
     private static boolean isRangedSlashArts(ISlashBladeState state) {
@@ -238,7 +240,7 @@ final class SlashBladeInnerCompat {
         } else {
             stack.hurtAndBreak(1, maid, ItemSlashBlade.getOnBroken(stack));
         }
-        maid.setSlashBladeArtsCooldownEndTick(maid.level.getGameTime() + SLASH_ARTS_COOLDOWN_TICKS);
+        maid.setSlashBladeArtsCooldownEndTick(maid.level.getGameTime() + MaidConfig.MAID_SLASH_BLADE_ARTS_COOLDOWN.get());
         return true;
     }
 }

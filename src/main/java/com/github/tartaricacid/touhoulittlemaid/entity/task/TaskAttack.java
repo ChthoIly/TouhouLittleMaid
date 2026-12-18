@@ -66,7 +66,7 @@ public class TaskAttack implements IAttackTask {
                 Pair.of(5, attackTargetTask),
                 Pair.of(5, maidUseShieldTask)
         );
-        if (SlashBladeCompat.isSlashBladeLoaded() && !SlashBladeCompat.isTruePowerOfMaidLoaded()) {
+        if (SlashBladeCompat.isSlashBladeLoaded()) {
             tasks.add(Pair.of(5, MaidSlashBladeArtsTask.create()));
         }
         return tasks;
@@ -85,7 +85,7 @@ public class TaskAttack implements IAttackTask {
                 Pair.of(5, attackTargetTask),
                 Pair.of(5, maidUseShieldTask)
         );
-        if (SlashBladeCompat.isSlashBladeLoaded() && !SlashBladeCompat.isTruePowerOfMaidLoaded()) {
+        if (SlashBladeCompat.isSlashBladeLoaded()) {
             tasks.add(Pair.of(5, MaidSlashBladeArtsTask.create()));
         }
         return tasks;
