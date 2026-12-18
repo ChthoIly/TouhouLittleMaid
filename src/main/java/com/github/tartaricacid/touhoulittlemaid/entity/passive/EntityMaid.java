@@ -347,6 +347,11 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
      */
     private long slashBladeClientSwingTime = -1L;
 
+    /**
+     * 普通连招中由 TLM 本体直击结算的目标 ID；生成的原生剑气会将该目标排除出命中列表。
+     */
+    private int slashBladeDirectHurtTargetId = -1;
+
     protected EntityMaid(EntityType<EntityMaid> type, Level world) {
         super(type, world);
         this.favorabilityManager = new FavorabilityManager(this);
@@ -931,6 +936,18 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
 
     @Override
     public boolean doHurtTarget(Entity target) {
+        return this.doHurtTargetInternal(target, true);
+    }
+
+    /**
+     * 普通拔刀剑连招的主目标伤害入口：主目标由本体直击结算并保留完整附魔/饰品/事件链，
+     * 目标已从原生剑气排除列表移除；原版横扫的伤害已由原生剑气 areaAttack 结算，这里不再重复横扫。
+     */
+    public boolean doSlashBladeComboHurt(Entity target) {
+        return this.doHurtTargetInternal(target, false);
+    }
+
+    private boolean doHurtTargetInternal(Entity target, boolean doSweep) {
         MaidHurtTarget.Pre event = new MaidHurtTarget.Pre(this, target);
         if (MinecraftForge.EVENT_BUS.post(event)) {
             return true;
@@ -945,7 +962,9 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
         boolean result = super.doHurtTarget(target);
         if (result) {
             // 尝试使用横扫之刃
-            this.doSweepHurt(target);
+            if (doSweep) {
+                this.doSweepHurt(target);
+            }
             // 调用 hurtEnemy 来实现耐久消耗和部分其他功能
             ItemStack mainHandItem = this.getMainHandItem();
             if (target instanceof LivingEntity livingEntity) {
@@ -962,25 +981,6 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
             return result && extraResult;
         }
         return result;
-    }
-
-    /**
-     * 拔刀剑原生连招/剑技已接管伤害结算时的附加近战处理：
-     * 跳过 super.doHurtTarget 直击与原版横扫（避免双重伤害），保留女仆饰品、武器命中效果/耐久、Post 事件及任务额外攻击。
-     */
-    public void doSlashBladePostAttack(LivingEntity target, boolean applyWeaponHitEffect) {
-        maidBauble.fireEvent((b, s) -> {
-            b.onMeleeAttack(this, s, target);
-            return false;
-        });
-        if (applyWeaponHitEffect) {
-            ItemStack mainHandItem = this.getMainHandItem();
-            mainHandItem.getItem().hurtEnemy(mainHandItem, target, this);
-        }
-        MinecraftForge.EVENT_BUS.post(new MaidHurtTarget.Post(this, target, true));
-        if (this.getTask() instanceof IAttackTask attackTask && attackTask.hasExtraAttack(this, target)) {
-            attackTask.doExtraAttack(this, target);
-        }
     }
 
     private void doSweepHurt(Entity target) {
@@ -2033,6 +2033,14 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
 
     public void setSlashBladeArtsCooldown(int ticks) {
         this.slashBladeArtsCooldown = Math.max(0, ticks);
+    }
+
+    public int getSlashBladeDirectHurtTargetId() {
+        return this.slashBladeDirectHurtTargetId;
+    }
+
+    public void setSlashBladeDirectHurtTargetId(int targetId) {
+        this.slashBladeDirectHurtTargetId = targetId;
     }
 
     public long getSlashBladeClientSwingTime() {

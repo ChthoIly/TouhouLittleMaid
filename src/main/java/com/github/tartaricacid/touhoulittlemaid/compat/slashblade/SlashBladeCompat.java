@@ -13,13 +13,11 @@ public class SlashBladeCompat {
 
     public enum SlashBladeAttackResult {
         NONE,
-        CANCELLED,
-        COMBO_NATIVE_HIT,
-        COMBO_FALLBACK_HURT,
+        COMBO,
         SLASH_ARTS;
 
         public boolean isTriggered() {
-            return this == COMBO_NATIVE_HIT || this == COMBO_FALLBACK_HURT || this == SLASH_ARTS;
+            return this != NONE;
         }
     }
 
@@ -61,11 +59,15 @@ public class SlashBladeCompat {
     }
 
     /**
-     * 仅服务端每 tick 交给拔刀剑驱动；装了 True POWER of Maid 时它已在驱动，TLM 让路以免 tickAction 重复执行
+     * 仅服务端每 tick 交给拔刀剑驱动；装了 True POWER of Maid 时它已在驱动，TLM 让路以免 tickAction 重复执行。
+     * 无论由谁驱动状态机，都要继续把 TLM 本体直击的目标排除出原生剑气命中列表。
      */
     public static void tickSlashBlade(EntityMaid maid) {
-        if (LOADED && !TRUE_POWER_LOADED && !maid.level.isClientSide) {
-            SlashBladeInnerCompat.tickSlashBlade(maid);
+        if (LOADED && !maid.level.isClientSide) {
+            if (!TRUE_POWER_LOADED) {
+                SlashBladeInnerCompat.tickSlashBlade(maid);
+            }
+            SlashBladeInnerCompat.excludeSlashBladeDirectHurtTarget(maid);
         }
     }
 }

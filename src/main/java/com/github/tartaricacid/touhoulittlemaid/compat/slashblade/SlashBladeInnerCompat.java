@@ -1,24 +1,23 @@
 package com.github.tartaricacid.touhoulittlemaid.compat.slashblade;
 
-import com.github.tartaricacid.touhoulittlemaid.api.event.MaidHurtTarget;
 import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MaidConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.TaskFeedAnimal;
 import mods.flammpfeil.slashblade.capability.slashblade.CapabilitySlashBlade;
 import mods.flammpfeil.slashblade.capability.slashblade.ISlashBladeState;
+import mods.flammpfeil.slashblade.entity.EntitySlashEffect;
 import mods.flammpfeil.slashblade.item.ItemSlashBlade;
 import mods.flammpfeil.slashblade.item.SwordType;
 import mods.flammpfeil.slashblade.registry.ComboStateRegistry;
 import mods.flammpfeil.slashblade.registry.SlashArtsRegistry;
 import mods.flammpfeil.slashblade.registry.combo.ComboState;
 import mods.flammpfeil.slashblade.slasharts.SlashArts;
-import mods.flammpfeil.slashblade.util.TargetSelector;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.common.MinecraftForge;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Set;
@@ -97,16 +96,10 @@ final class SlashBladeInnerCompat {
                 return SlashBladeCompat.SlashBladeAttackResult.NONE;
             }
 
-            boolean canNativeSlashHit = canSlashBladeHitTarget(maid, target);
-            if (canNativeSlashHit) {
-                ResourceLocation sa = resolveCastableSlashArts(maid, stack, state, current, combo, next, false);
-                if (sa != null) {
-                    if (MinecraftForge.EVENT_BUS.post(new MaidHurtTarget.Pre(maid, target))) {
-                        return SlashBladeCompat.SlashBladeAttackResult.CANCELLED;
-                    }
-                    executeSlashArts(maid, target, stack, state, sa);
-                    return SlashBladeCompat.SlashBladeAttackResult.SLASH_ARTS;
-                }
+            ResourceLocation sa = resolveCastableSlashArts(maid, stack, state, current, combo, next, false);
+            if (sa != null) {
+                executeSlashArts(maid, target, stack, state, sa);
+                return SlashBladeCompat.SlashBladeAttackResult.SLASH_ARTS;
             }
 
             boolean shouldStartNewCombo = current.equals(none) || combo == null || combo.getLoop()
@@ -115,19 +108,19 @@ final class SlashBladeInnerCompat {
                 return SlashBladeCompat.SlashBladeAttackResult.NONE;
             }
 
-            if (canNativeSlashHit && MinecraftForge.EVENT_BUS.post(new MaidHurtTarget.Pre(maid, target))) {
-                return SlashBladeCompat.SlashBladeAttackResult.CANCELLED;
-            }
-
             updateTargetEntityId(state, target);
+            // 普通连招的伤害由 TLM 的 doHurtTarget 结算（保留附魔与女仆钩子）；
+            // 把主目标记下来，随后新生成的原生剑气会将其加入 alreadyHits，避免重复伤害。
+            maid.setSlashBladeDirectHurtTargetId(target.getId());
             if (shouldStartNewCombo) {
                 state.updateComboSeq(maid, resolveStartCombo(maid, state));
             } else {
                 state.progressCombo(maid);
             }
-            return canNativeSlashHit
-                    ? SlashBladeCompat.SlashBladeAttackResult.COMBO_NATIVE_HIT
-                    : SlashBladeCompat.SlashBladeAttackResult.COMBO_FALLBACK_HURT;
+            // updateComboSeq/progressCombo 的 clickAction 已同步生成剑气，先立即标记一次，
+            // 不依赖本 tick 末尾的兜底扫描。
+            excludeSlashBladeDirectHurtTarget(maid);
+            return SlashBladeCompat.SlashBladeAttackResult.COMBO;
         }).orElse(SlashBladeCompat.SlashBladeAttackResult.NONE);
     }
 
@@ -160,7 +153,7 @@ final class SlashBladeInnerCompat {
             return false;
         }
         ItemStack stack = maid.getMainHandItem();
-        if (!(stack.getItem() instanceof ItemSlashBlade) || !canSlashBladeHitTarget(maid, target)) {
+        if (!(stack.getItem() instanceof ItemSlashBlade)) {
             return false;
         }
         return stack.getCapability(CapabilitySlashBlade.BLADESTATE).map(state -> {
@@ -187,6 +180,46 @@ final class SlashBladeInnerCompat {
             stack.getCapability(CapabilitySlashBlade.BLADESTATE)
                     .ifPresent(state -> sanitizeComboState(maid, state));
             stack.inventoryTick(maid.level, maid, 0, true);
+        }
+    }
+
+    /**
+     * 将当前由 TLM 本体直击结算的连招目标加入原生剑气的排除列表。
+     * 只处理 TLM 下一次普通连招开始后新生成的 {@link EntitySlashEffect}；剑气持续多 tick，
+     * 新剑气在造成首次伤害前就会被标记，因此不会与 doHurtTarget 重复扣除生命值。
+     */
+    static void excludeSlashBladeDirectHurtTarget(EntityMaid maid) {
+        int targetId = maid.getSlashBladeDirectHurtTargetId();
+        if (targetId < 0) {
+            return;
+        }
+        ItemStack stack = maid.getMainHandItem();
+        if (!(stack.getItem() instanceof ItemSlashBlade)) {
+            maid.setSlashBladeDirectHurtTargetId(-1);
+            return;
+        }
+        boolean comboActive = stack.getCapability(CapabilitySlashBlade.BLADESTATE).map(state -> {
+            ResourceLocation current = state.getComboSeq();
+            if (ComboStateRegistry.NONE.getId().equals(current)) {
+                return false;
+            }
+            ComboState combo = ComboStateRegistry.REGISTRY.get().getValue(current);
+            return combo != null && combo.getPriority() >= 100;
+        }).orElse(false);
+        if (!comboActive) {
+            maid.setSlashBladeDirectHurtTargetId(-1);
+            return;
+        }
+        Entity targetEntity = maid.level().getEntity(targetId);
+        if (!(targetEntity instanceof LivingEntity target) || !target.isAlive()) {
+            maid.setSlashBladeDirectHurtTargetId(-1);
+            return;
+        }
+        for (EntitySlashEffect effect : maid.level().getEntitiesOfClass(EntitySlashEffect.class,
+                maid.getBoundingBox().inflate(6.0D), effect -> effect.getOwner() == maid)) {
+            if (!effect.getAlreadyHits().contains(target)) {
+                effect.getAlreadyHits().add(target);
+            }
         }
     }
 
@@ -218,10 +251,6 @@ final class SlashBladeInnerCompat {
         }
         return (next == null || next.equals(none) || next.equals(current))
                 && state.getElapsedTime(maid) < MAX_LOCK_GUARD_TICKS;
-    }
-
-    private static boolean canSlashBladeHitTarget(EntityMaid maid, LivingEntity target) {
-        return TargetSelector.getAreaAttackPredicate(0.0D).test(maid, target);
     }
 
     private static void updateTargetEntityId(ISlashBladeState state, LivingEntity target) {
@@ -296,6 +325,11 @@ final class SlashBladeInnerCompat {
 
     private static void executeSlashArts(EntityMaid maid, LivingEntity target, ItemStack stack,
                                          ISlashBladeState state, ResourceLocation sa) {
+        // 先把本 tick 更早生成、尚未扫描的普通连招剑气补标为目标排除，
+        // 再清除普通连招标记，避免 TPM 提前驱动 inventoryTick 时漏掉这些剑气。
+        excludeSlashBladeDirectHurtTarget(maid);
+        // 剑技由原生伤害结算；清除普通连招的直击目标，避免把剑技自身也排除掉。
+        maid.setSlashBladeDirectHurtTargetId(-1);
         updateTargetEntityId(state, target);
         maid.lookAt(EntityAnchorArgument.Anchor.EYES, target.getBoundingBox().getCenter());
         state.updateComboSeq(maid, sa);
