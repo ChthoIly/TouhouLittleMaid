@@ -36,12 +36,14 @@ public class MaidMeleeAttack {
                     return false;
                 }
                 lookTarget.set(new EntityTracker(target, true));
-                boolean slashBladeAttack = SlashBladeCompat.tryComboAttack(maid, target);
+                SlashBladeCompat.SlashBladeAttackResult slashBladeResult = SlashBladeCompat.tryComboAttack(maid, target);
                 maid.swing(InteractionHand.MAIN_HAND);
-                maid.doHurtTarget(target);
+                if (slashBladeResult != SlashBladeCompat.SlashBladeAttackResult.SLASH_ARTS) {
+                    maid.doHurtTarget(target);
+                }
                 double attackSpeed = maid.getAttributeValue(Attributes.ATTACK_SPEED);
                 long cooldown = attackSpeed > 0 ? (long) (cooldownBetweenAttacks / attackSpeed) : cooldownBetweenAttacks;
-                if (slashBladeAttack) {
+                if (slashBladeResult.isTriggered()) {
                     cooldown = SlashBladeCompat.getComboAttackCooldown(maid, cooldown);
                 }
                 attackCoolingDown.setWithExpiry(true, cooldown);

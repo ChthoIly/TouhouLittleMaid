@@ -78,12 +78,14 @@ import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.protocol.game.ClientboundAnimatePacket;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
@@ -1963,19 +1965,30 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
     }
 
     @Override
-    public void swing(InteractionHand pHand) {
-        if (this.level.isClientSide && pHand == InteractionHand.MAIN_HAND
-                && SlashBladeCompat.isSlashBladeItem(getItemInHand(pHand))) {
-            this.slashBladeClientSwingTime = this.level.getGameTime();
-            // 客户端收到挥手包时直接设置挥手状态，绕过拔刀剑 onEntitySwing 的时间戳拦截
+    public void swing(InteractionHand pHand, boolean pUpdateSelf) {
+        if (pHand == InteractionHand.MAIN_HAND && SlashBladeCompat.isSlashBladeItem(getItemInHand(pHand))) {
+            if (this.level.isClientSide) {
+                this.slashBladeClientSwingTime = this.level.getGameTime();
+            }
+            // 双端统一绕过拔刀剑 ItemSlashBlade.onEntitySwing 的时间戳拦截，
+            // 确保连招以及畜牧任务等不更新 lastActionTime 的场景都能正常广播并播放挥手动画
             if (!this.swinging || this.swingTime >= this.getCurrentSwingDurationCompat() / 2 || this.swingTime < 0) {
                 this.swingTime = -1;
                 this.swinging = true;
                 this.swingingArm = pHand;
+                if (this.level instanceof ServerLevel serverLevel) {
+                    ClientboundAnimatePacket packet = new ClientboundAnimatePacket(this, ClientboundAnimatePacket.SWING_MAIN_HAND);
+                    ServerChunkCache chunkSource = serverLevel.getChunkSource();
+                    if (pUpdateSelf) {
+                        chunkSource.broadcastAndSend(this, packet);
+                    } else {
+                        chunkSource.broadcast(this, packet);
+                    }
+                }
             }
             return;
         }
-        super.swing(pHand);
+        super.swing(pHand, pUpdateSelf);
     }
 
     private int getCurrentSwingDurationCompat() {

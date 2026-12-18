@@ -11,6 +11,16 @@ public class SlashBladeCompat {
     private static final boolean LOADED = ModList.get() != null && ModList.get().isLoaded(SLASH_BLADE);
     private static final boolean TRUE_POWER_LOADED = ModList.get() != null && ModList.get().isLoaded(TRUE_POWER_OF_MAID);
 
+    public enum SlashBladeAttackResult {
+        NONE,
+        COMBO,
+        SLASH_ARTS;
+
+        public boolean isTriggered() {
+            return this != NONE;
+        }
+    }
+
     public static boolean isSlashBladeLoaded() {
         return LOADED;
     }
@@ -30,8 +40,11 @@ public class SlashBladeCompat {
         return LOADED && SlashBladeInnerCompat.isComboLocked(maid);
     }
 
-    public static boolean tryComboAttack(EntityMaid maid, LivingEntity target) {
-        return LOADED && SlashBladeInnerCompat.tryComboAttack(maid, target);
+    public static SlashBladeAttackResult tryComboAttack(EntityMaid maid, LivingEntity target) {
+        if (LOADED) {
+            return SlashBladeInnerCompat.tryComboAttack(maid, target);
+        }
+        return SlashBladeAttackResult.NONE;
     }
 
     public static long getComboAttackCooldown(EntityMaid maid, long defaultCooldown) {

@@ -11,10 +11,12 @@ import mods.flammpfeil.slashblade.registry.ComboStateRegistry;
 import mods.flammpfeil.slashblade.registry.SlashArtsRegistry;
 import mods.flammpfeil.slashblade.registry.combo.ComboState;
 import mods.flammpfeil.slashblade.slasharts.SlashArts;
+import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Set;
 
@@ -29,6 +31,11 @@ final class SlashBladeInnerCompat {
      * 防止第三方异常循环 ComboState 永久锁死女仆攻击
      */
     private static final long MAX_LOCK_GUARD_TICKS = 100L;
+    /**
+     * 异常时间戳（elapsed < 0）或长时间未 tick（如放回容器/区块卸载后重回主手）时的复位阈值，
+     * 避免未来时间戳永久锁死及拔刀剑原生 resolvCurrentComboStateTicks 超长 while 循环卡顿
+     */
+    private static final long MAX_COMBO_STALE_TICKS = 200L;
 
     private static final Set<ResourceLocation> RANGED_SLASH_ARTS = Set.of(
             SlashArtsRegistry.JUDGEMENT_CUT.getId(),
@@ -57,47 +64,48 @@ final class SlashBladeInnerCompat {
             return false;
         }
         return stack.getCapability(CapabilitySlashBlade.BLADESTATE).map(state -> {
-            ResourceLocation none = ComboStateRegistry.NONE.getId();
+            sanitizeComboState(maid, state);
             ResourceLocation current = state.resolvCurrentComboState(maid);
-            if (current.equals(none)) {
+            if (ComboStateRegistry.NONE.getId().equals(current)) {
                 return false;
             }
             ComboState combo = ComboStateRegistry.REGISTRY.get().getValue(current);
-            if (combo == null || combo.getLoop()) {
-                return false;
-            }
-            ResourceLocation next = combo.getNext(maid);
-            return next != null && next.equals(current) && state.getElapsedTime(maid) < MAX_LOCK_GUARD_TICKS;
+            ResourceLocation next = combo == null ? null : combo.getNext(maid);
+            return isUninterruptibleSelfCombo(maid, state, current, combo, next);
         }).orElse(false);
     }
 
-    static boolean tryComboAttack(EntityMaid maid, LivingEntity target) {
+    static SlashBladeCompat.SlashBladeAttackResult tryComboAttack(EntityMaid maid, LivingEntity target) {
         if (!(maid.level instanceof ServerLevel) || !canUseComboTask(maid)) {
-            return false;
+            return SlashBladeCompat.SlashBladeAttackResult.NONE;
         }
         ItemStack stack = maid.getMainHandItem();
         if (!(stack.getItem() instanceof ItemSlashBlade)) {
-            return false;
+            return SlashBladeCompat.SlashBladeAttackResult.NONE;
         }
         return stack.getCapability(CapabilitySlashBlade.BLADESTATE).map(state -> {
-            state.setTargetEntityId(target);
+            sanitizeComboState(maid, state);
             ResourceLocation none = ComboStateRegistry.NONE.getId();
             ResourceLocation current = state.resolvCurrentComboState(maid);
             ComboState combo = ComboStateRegistry.REGISTRY.get().getValue(current);
             ResourceLocation next = combo == null ? none : combo.getNext(maid);
 
-            if (tryTriggerSlashArts(maid, stack, state, current, combo, next, false)) {
-                return true;
+            if (tryTriggerSlashArts(maid, target, stack, state, current, combo, next, false)) {
+                return SlashBladeCompat.SlashBladeAttackResult.SLASH_ARTS;
             }
 
-            if (current.equals(none) || next == null || next.equals(none)
+            if (current.equals(none) || combo == null || combo.getLoop() || next == null || next.equals(none)
                     || (next.equals(current) && state.getElapsedTime(maid) >= MAX_LOCK_GUARD_TICKS)) {
+                updateTargetEntityId(state, target);
                 state.updateComboSeq(maid, resolveStartCombo(maid, state));
+                return SlashBladeCompat.SlashBladeAttackResult.COMBO;
             } else if (!next.equals(current)) {
+                updateTargetEntityId(state, target);
                 state.progressCombo(maid);
+                return SlashBladeCompat.SlashBladeAttackResult.COMBO;
             }
-            return true;
-        }).orElse(false);
+            return SlashBladeCompat.SlashBladeAttackResult.NONE;
+        }).orElse(SlashBladeCompat.SlashBladeAttackResult.NONE);
     }
 
     static long getComboAttackCooldown(EntityMaid maid, long defaultCooldown) {
@@ -133,14 +141,12 @@ final class SlashBladeInnerCompat {
             return false;
         }
         return stack.getCapability(CapabilitySlashBlade.BLADESTATE).map(state -> {
-            if (!canCastSlashArts(maid, stack, state) || !isRangedSlashArts(state)) {
-                return false;
-            }
+            sanitizeComboState(maid, state);
             ResourceLocation none = ComboStateRegistry.NONE.getId();
             ResourceLocation current = state.resolvCurrentComboState(maid);
             ComboState combo = ComboStateRegistry.REGISTRY.get().getValue(current);
             ResourceLocation next = combo == null ? none : combo.getNext(maid);
-            return current.equals(none) || next == null || !next.equals(current);
+            return resolveCastableSlashArts(maid, stack, state, current, combo, next, true) != null;
         }).orElse(false);
     }
 
@@ -153,12 +159,12 @@ final class SlashBladeInnerCompat {
             return false;
         }
         return stack.getCapability(CapabilitySlashBlade.BLADESTATE).map(state -> {
-            state.setTargetEntityId(target);
+            sanitizeComboState(maid, state);
             ResourceLocation none = ComboStateRegistry.NONE.getId();
             ResourceLocation current = state.resolvCurrentComboState(maid);
             ComboState combo = ComboStateRegistry.REGISTRY.get().getValue(current);
             ResourceLocation next = combo == null ? none : combo.getNext(maid);
-            return tryTriggerSlashArts(maid, stack, state, current, combo, next, true);
+            return tryTriggerSlashArts(maid, target, stack, state, current, combo, next, true);
         }).orElse(false);
     }
 
@@ -168,7 +174,38 @@ final class SlashBladeInnerCompat {
         }
         ItemStack stack = maid.getMainHandItem();
         if (stack.getItem() instanceof ItemSlashBlade) {
+            stack.getCapability(CapabilitySlashBlade.BLADESTATE)
+                    .ifPresent(state -> sanitizeComboState(maid, state));
             stack.inventoryTick(maid.level, maid, 0, true);
+        }
+    }
+
+    private static void sanitizeComboState(EntityMaid maid, ISlashBladeState state) {
+        long gameTime = maid.level.getGameTime();
+        long elapsed = gameTime - state.getLastActionTime();
+        ResourceLocation none = ComboStateRegistry.NONE.getId();
+        if (!none.equals(state.getComboSeq())) {
+            if (elapsed < 0 || elapsed > MAX_COMBO_STALE_TICKS) {
+                state.setComboSeq(none);
+                state.setLastActionTime(gameTime);
+            }
+        } else if (elapsed < 0) {
+            state.setLastActionTime(gameTime);
+        }
+    }
+
+    private static boolean isUninterruptibleSelfCombo(EntityMaid maid, ISlashBladeState state,
+                                                      ResourceLocation current, @Nullable ComboState combo,
+                                                      @Nullable ResourceLocation next) {
+        if (ComboStateRegistry.NONE.getId().equals(current) || combo == null || combo.getLoop()) {
+            return false;
+        }
+        return next != null && next.equals(current) && state.getElapsedTime(maid) < MAX_LOCK_GUARD_TICKS;
+    }
+
+    private static void updateTargetEntityId(ISlashBladeState state, LivingEntity target) {
+        if (state.getTargetEntityId() != target.getId()) {
+            state.setTargetEntityId(target);
         }
     }
 
@@ -207,33 +244,47 @@ final class SlashBladeInnerCompat {
         return key != null && RANGED_SLASH_ARTS.contains(key);
     }
 
-    private static boolean tryTriggerSlashArts(EntityMaid maid, ItemStack stack, ISlashBladeState state,
-                                               ResourceLocation current, ComboState currentCombo,
-                                               ResourceLocation next, boolean rangedOnly) {
+    @Nullable
+    private static ResourceLocation resolveCastableSlashArts(EntityMaid maid, ItemStack stack, ISlashBladeState state,
+                                                             ResourceLocation current, @Nullable ComboState currentCombo,
+                                                             @Nullable ResourceLocation next, boolean rangedOnly) {
         if (!canCastSlashArts(maid, stack, state)) {
-            return false;
+            return null;
         }
         if (rangedOnly && !isRangedSlashArts(state)) {
-            return false;
+            return null;
+        }
+        if (isUninterruptibleSelfCombo(maid, state, current, currentCombo, next)) {
+            return null;
         }
         ResourceLocation none = ComboStateRegistry.NONE.getId();
-        if (!current.equals(none) && next != null && next.equals(current)) {
-            return false;
-        }
         SlashArts slashArts = state.getSlashArts();
         ResourceLocation sa = slashArts.doArts(SlashArts.ArtsType.Success, maid);
         if (sa == null || sa.equals(none) || sa.equals(current)) {
-            return false;
+            return null;
         }
         ComboState saCombo = ComboStateRegistry.REGISTRY.get().getValue(sa);
         if (saCombo == null) {
-            return false;
+            return null;
         }
         if (currentCombo != null && !current.equals(none) && currentCombo.getPriority() <= saCombo.getPriority()) {
+            return null;
+        }
+        return sa;
+    }
+
+    private static boolean tryTriggerSlashArts(EntityMaid maid, LivingEntity target, ItemStack stack, ISlashBladeState state,
+                                               ResourceLocation current, @Nullable ComboState currentCombo,
+                                               @Nullable ResourceLocation next, boolean rangedOnly) {
+        ResourceLocation sa = resolveCastableSlashArts(maid, stack, state, current, currentCombo, next, rangedOnly);
+        if (sa == null) {
             return false;
         }
 
+        updateTargetEntityId(state, target);
+        maid.lookAt(EntityAnchorArgument.Anchor.EYES, target.getBoundingBox().getCenter());
         state.updateComboSeq(maid, sa);
+        SlashArts slashArts = state.getSlashArts();
         int cost = slashArts.getProudSoulCost();
         if (state.getProudSoulCount() >= cost) {
             state.setProudSoulCount(state.getProudSoulCount() - cost);
