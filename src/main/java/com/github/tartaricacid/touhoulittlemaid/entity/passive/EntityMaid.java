@@ -557,6 +557,9 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
         if (this.level.getGameTime() % saveIntervalTick == checkTick && this.level instanceof ServerLevel serverLevel) {
             MaidBackupsManager.save(serverLevel.getServer(), this);
         }
+
+        // 服务端每 tick 将主手拔刀剑交给原生 inventoryTick 驱动状态机与剑技实体
+        SlashBladeCompat.tickSlashBlade(this);
     }
 
     @Override
@@ -1950,7 +1953,6 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
 
     @Override
     public void swing(InteractionHand pHand) {
-        SlashBladeCompat.swingSlashBlade(this, getItemInHand(pHand));
         super.swing(pHand);
     }
 
