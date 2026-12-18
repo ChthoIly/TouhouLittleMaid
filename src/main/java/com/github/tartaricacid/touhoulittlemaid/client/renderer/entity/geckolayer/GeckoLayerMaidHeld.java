@@ -44,7 +44,7 @@ public class GeckoLayerMaidHeld<T extends Mob, R extends IGeoEntityRenderer<T>> 
             poseStack.pushPose();
             boolean isMainHandSlashBlade = SlashBladeCompat.isSlashBladeItem(mainHandItem);
             if ((!geoModel.rightHandBones().isEmpty()
-                    || (isMainHandSlashBlade && (!geoModel.bladeBones().isEmpty() || !geoModel.sheathBones().isEmpty())))
+                    || (isMainHandSlashBlade && (!geoModel.leftWaistBones().isEmpty() || !geoModel.bladeBones().isEmpty() || !geoModel.sheathBones().isEmpty())))
                     && !RenderFixer.isCarryOnRender(mainHandItem, buffer)) {
                 if (isMainHandSlashBlade) {
                     SlashBladeRender.renderMaidMainhandSlashBlade(entity, geoModel, poseStack, buffer, packedLight, mainHandItem, partialTicks);

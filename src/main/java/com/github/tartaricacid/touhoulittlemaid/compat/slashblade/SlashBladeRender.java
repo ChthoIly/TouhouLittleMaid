@@ -123,17 +123,19 @@ public class SlashBladeRender {
             boolean hasLeftWaist = !leftWaistBones.isEmpty();
             boolean hasBladeBones = !bladeBones.isEmpty();
             boolean hasSheathBones = !sheathBones.isEmpty();
+            boolean inCombo = !ComboStateRegistry.NONE.getId().equals(bladeState.getComboSeq());
 
             // 按 YSM 约定做三段独立判断：腰间合体、独立刀身、独立刀鞘各自按定位点缩放决定是否渲染
             boolean leftWaistTerminalZero = hasLeftWaist && isBoneScaleZero(leftWaistBones.get(leftWaistBones.size() - 1));
 
-            // 1. 腰间合体（鞘 + 刀）：YSM 模型自带招式动画（含 A1、A2、次元斩等带鞘动作），不叠加硬编码挥手横扫
+            // 1. 腰间合体（鞘 + 刀）：连招期间由 YSM 招式动画驱动（含 A1、A2、次元斩等带鞘动作），不叠加硬编码横扫；
+            // 非连招普通挥手（如畜牧任务）或无腰部定位骨骼的普通 YSM 模型保留挥手横扫反馈
             if (hasLeftWaist) {
                 if (!isLocatorHidden(leftWaistBones)) {
                     matrixStack.pushPose();
                     RenderUtils.prepMatrixForLocator(matrixStack, leftWaistBones);
                     applyGeckoWaistOffset(matrixStack);
-                    renderWaistCombined(maid, matrixStack, bufferIn, lightIn, stack, partialTicks, obj, texture, part, false);
+                    renderWaistCombined(maid, matrixStack, bufferIn, lightIn, stack, partialTicks, obj, texture, part, !inCombo);
                     matrixStack.popPose();
                 }
             } else if (!hasBladeBones && !hasSheathBones) {
@@ -141,17 +143,17 @@ public class SlashBladeRender {
                 matrixStack.translate(-0.25, 1.25, 0);
                 matrixStack.mulPose(Axis.XP.rotationDegrees(20));
                 applyGeckoWaistOffset(matrixStack);
-                renderWaistCombined(maid, matrixStack, bufferIn, lightIn, stack, partialTicks, obj, texture, part, false);
+                renderWaistCombined(maid, matrixStack, bufferIn, lightIn, stack, partialTicks, obj, texture, part, true);
                 matrixStack.popPose();
             }
 
             // 2. 独立刀身：有 bladeBones() 时按其自身缩放渲染；
-            // 拿不到 bladeBones() 时，若处于招式状态且 leftWaistBones() 末端骨骼已缩为 0（YSM 出鞘信号），退化到 rightHandBones()
+            // 现网 YSM 未覆写 bladeBones()/sheathBones() 时，出鞘阶段（inCombo 且 leftWaistBones 末端缩为 0）刀身回退到 rightHandBones()，刀鞘暂隐
             if (hasBladeBones) {
                 if (!isLocatorHidden(bladeBones)) {
                     renderUnsheathedBladeOnBones(bladeBones, matrixStack, bufferIn, lightIn, stack, obj, texture, part);
                 }
-            } else if (leftWaistTerminalZero && !ComboStateRegistry.NONE.getId().equals(bladeState.getComboSeq())) {
+            } else if (leftWaistTerminalZero && inCombo) {
                 List<? extends ILocationBone> rightHandBones = model.rightHandBones();
                 if (!rightHandBones.isEmpty() && !isLocatorHidden(rightHandBones)) {
                     renderUnsheathedBladeOnBones(rightHandBones, matrixStack, bufferIn, lightIn, stack, obj, texture, part);
