@@ -1,8 +1,11 @@
 package com.github.tartaricacid.touhoulittlemaid.compat.slashblade;
 
+import com.github.tartaricacid.touhoulittlemaid.api.entity.IMaid;
 import com.github.tartaricacid.touhoulittlemaid.client.model.bedrock.BedrockModel;
+import com.github.tartaricacid.touhoulittlemaid.compat.ysm.YsmCompat;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.core.processor.ILocationBone;
+import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.animated.AnimatedGeoModel;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.animated.ILocationModel;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.util.RenderUtils;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -106,6 +109,13 @@ public class SlashBladeRender {
             WavefrontObject obj = BladeModelManager.getInstance().getModel(bladeState.getModel().orElse(RESOURCE_DEFAULT_MODEL));
             String part = bladeState.isBroken() ? "blade_damaged" : "blade";
 
+            // TLM 自身的 Gecko 模型没有拔刀剑连招动画控制器，且内置模型中的 BladeLocator / SheathLocator 默认缩放为 1，
+            // 仅对 YSM 接管渲染的模型启用三段骨骼缩放与右手出鞘回退；TLM 自带 Gecko 模型保持左腰合体 + 挥手横扫渲染
+            if (!isYsmRenderModel(maid, model)) {
+                renderGeckoLeftWaistDefault(maid, model, matrixStack, bufferIn, lightIn, stack, partialTicks, obj, texture, part);
+                return;
+            }
+
             List<? extends ILocationBone> leftWaistBones = model.leftWaistBones();
             List<? extends ILocationBone> bladeBones = model.bladeBones();
             List<? extends ILocationBone> sheathBones = model.sheathBones();
@@ -117,27 +127,21 @@ public class SlashBladeRender {
             // 按 YSM 约定做三段独立判断：腰间合体、独立刀身、独立刀鞘各自按定位点缩放决定是否渲染
             boolean leftWaistTerminalZero = hasLeftWaist && isBoneScaleZero(leftWaistBones.get(leftWaistBones.size() - 1));
 
-            // 1. 腰间合体（鞘 + 刀）
+            // 1. 腰间合体（鞘 + 刀）：YSM 模型自带招式动画（含 A1、A2、次元斩等带鞘动作），不叠加硬编码挥手横扫
             if (hasLeftWaist) {
                 if (!isLocatorHidden(leftWaistBones)) {
                     matrixStack.pushPose();
                     RenderUtils.prepMatrixForLocator(matrixStack, leftWaistBones);
-                    matrixStack.translate(0, 0, -0.7);
-                    matrixStack.scale(0.01F, 0.01F, 0.01F);
-                    matrixStack.mulPose(Axis.YP.rotationDegrees(-90));
-                    matrixStack.mulPose(Axis.ZP.rotationDegrees(180));
-                    renderWaistCombined(maid, matrixStack, bufferIn, lightIn, stack, partialTicks, obj, texture, part, !hasBladeBones);
+                    applyGeckoWaistOffset(matrixStack);
+                    renderWaistCombined(maid, matrixStack, bufferIn, lightIn, stack, partialTicks, obj, texture, part, false);
                     matrixStack.popPose();
                 }
             } else if (!hasBladeBones && !hasSheathBones) {
                 matrixStack.pushPose();
                 matrixStack.translate(-0.25, 1.25, 0);
                 matrixStack.mulPose(Axis.XP.rotationDegrees(20));
-                matrixStack.translate(0, 0, -0.7);
-                matrixStack.scale(0.01F, 0.01F, 0.01F);
-                matrixStack.mulPose(Axis.YP.rotationDegrees(-90));
-                matrixStack.mulPose(Axis.ZP.rotationDegrees(180));
-                renderWaistCombined(maid, matrixStack, bufferIn, lightIn, stack, partialTicks, obj, texture, part, true);
+                applyGeckoWaistOffset(matrixStack);
+                renderWaistCombined(maid, matrixStack, bufferIn, lightIn, stack, partialTicks, obj, texture, part, false);
                 matrixStack.popPose();
             }
 
@@ -167,6 +171,42 @@ public class SlashBladeRender {
                 matrixStack.popPose();
             }
         });
+    }
+
+    private static boolean isYsmRenderModel(LivingEntity entity, ILocationModel model) {
+        if (model instanceof AnimatedGeoModel || !YsmCompat.isInstalled() || !(entity instanceof Mob mob)) {
+            return false;
+        }
+        IMaid maid = IMaid.convert(mob);
+        return maid != null && maid.isYsmModel();
+    }
+
+    private static void renderGeckoLeftWaistDefault(LivingEntity maid, ILocationModel model, PoseStack matrixStack,
+                                                    MultiBufferSource bufferIn, int lightIn, ItemStack stack,
+                                                    float partialTicks, WavefrontObject obj, ResourceLocation texture,
+                                                    String part) {
+        List<? extends ILocationBone> leftWaistBones = model.leftWaistBones();
+        matrixStack.pushPose();
+        if (!leftWaistBones.isEmpty()) {
+            if (isLocatorHidden(leftWaistBones)) {
+                matrixStack.popPose();
+                return;
+            }
+            RenderUtils.prepMatrixForLocator(matrixStack, leftWaistBones);
+        } else {
+            matrixStack.translate(-0.25, 1.25, 0);
+            matrixStack.mulPose(Axis.XP.rotationDegrees(20));
+        }
+        applyGeckoWaistOffset(matrixStack);
+        renderWaistCombined(maid, matrixStack, bufferIn, lightIn, stack, partialTicks, obj, texture, part, true);
+        matrixStack.popPose();
+    }
+
+    private static void applyGeckoWaistOffset(PoseStack matrixStack) {
+        matrixStack.translate(0, 0, -0.7);
+        matrixStack.scale(0.01F, 0.01F, 0.01F);
+        matrixStack.mulPose(Axis.YP.rotationDegrees(-90));
+        matrixStack.mulPose(Axis.ZP.rotationDegrees(180));
     }
 
     private static void renderWaistCombined(LivingEntity maid, PoseStack matrixStack, MultiBufferSource bufferIn,
