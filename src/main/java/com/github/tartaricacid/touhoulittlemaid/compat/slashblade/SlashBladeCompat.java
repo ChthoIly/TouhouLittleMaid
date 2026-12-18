@@ -13,11 +13,13 @@ public class SlashBladeCompat {
 
     public enum SlashBladeAttackResult {
         NONE,
-        COMBO,
+        CANCELLED,
+        COMBO_NATIVE_HIT,
+        COMBO_FALLBACK_HURT,
         SLASH_ARTS;
 
         public boolean isTriggered() {
-            return this != NONE;
+            return this == COMBO_NATIVE_HIT || this == COMBO_FALLBACK_HURT || this == SLASH_ARTS;
         }
     }
 
@@ -52,10 +54,6 @@ public class SlashBladeCompat {
             return SlashBladeInnerCompat.getComboAttackCooldown(maid, defaultCooldown);
         }
         return defaultCooldown;
-    }
-
-    public static boolean hasRangedSlashArts(EntityMaid maid) {
-        return LOADED && SlashBladeInnerCompat.hasRangedSlashArts(maid);
     }
 
     public static boolean tryRangedSlashArts(EntityMaid maid, LivingEntity target) {

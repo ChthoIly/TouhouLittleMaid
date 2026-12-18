@@ -194,6 +194,7 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
     public static final String MAID_HIDE_INVENTORY_TAG = "MaidHideInventory";
     public static final String MAID_TASK_INVENTORY_TAG = "MaidTaskInventory";
     public static final String EXPERIENCE_TAG = "MaidExperience";
+    public static final String SLASH_BLADE_ARTS_COOLDOWN_TAG = "SlashBladeArtsCooldown";
 
     // AI 超时检测
     private static final long WARNING_TIME_NANOS = Duration.ofMillis(50L).toNanos();
@@ -337,9 +338,9 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
     private int climbFallDelayTicks = 0;
 
     /**
-     * 拔刀剑剑技冷却截止时刻（仅服务端）
+     * 拔刀剑剑技剩余冷却 tick（服务端递减并持久化到 NBT）
      */
-    private long slashBladeArtsCooldownEndTick = 0L;
+    private int slashBladeArtsCooldown = 0;
 
     /**
      * 客户端最近一次收到拔刀剑挥手包的时刻，用于腰间横扫动画计时
@@ -548,6 +549,8 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
                 b.onTick(this, s);
                 return false;
             });
+            // 服务端每 tick 将主手拔刀剑交给原生 inventoryTick 驱动状态机与剑技实体
+            SlashBladeCompat.tickSlashBlade(this);
         }
 
         if (YsmCompat.isInstalled() && this.isYsmModel()) {
@@ -570,9 +573,6 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
         if (this.level.getGameTime() % saveIntervalTick == checkTick && this.level instanceof ServerLevel serverLevel) {
             MaidBackupsManager.save(serverLevel.getServer(), this);
         }
-
-        // 服务端每 tick 将主手拔刀剑交给原生 inventoryTick 驱动状态机与剑技实体
-        SlashBladeCompat.tickSlashBlade(this);
     }
 
     @Override
@@ -652,6 +652,9 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
 
             this.level.getProfiler().push("maidCooldowns");
             this.cooldowns.tick();
+            if (this.slashBladeArtsCooldown > 0) {
+                this.slashBladeArtsCooldown--;
+            }
             if (this.passiveUseShieldTick > 0) {
                 // 如果没有拿着盾牌，直接取消计时，避免疯狂挥手
                 ItemStack offHandItem = this.getItemInHand(InteractionHand.OFF_HAND);
@@ -959,6 +962,25 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
             return result && extraResult;
         }
         return result;
+    }
+
+    /**
+     * 拔刀剑原生连招/剑技已接管伤害结算时的附加近战处理：
+     * 跳过 super.doHurtTarget 直击与原版横扫（避免双重伤害），保留女仆饰品、武器命中效果/耐久、Post 事件及任务额外攻击。
+     */
+    public void doSlashBladePostAttack(LivingEntity target, boolean applyWeaponHitEffect) {
+        maidBauble.fireEvent((b, s) -> {
+            b.onMeleeAttack(this, s, target);
+            return false;
+        });
+        if (applyWeaponHitEffect) {
+            ItemStack mainHandItem = this.getMainHandItem();
+            mainHandItem.getItem().hurtEnemy(mainHandItem, target, this);
+        }
+        MinecraftForge.EVENT_BUS.post(new MaidHurtTarget.Post(this, target, true));
+        if (this.getTask() instanceof IAttackTask attackTask && attackTask.hasExtraAttack(this, target)) {
+            attackTask.doExtraAttack(this, target);
+        }
     }
 
     private void doSweepHurt(Entity target) {
@@ -1386,6 +1408,9 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
         compound.putString(SCHEDULE_MODE_TAG, getSchedule().name());
         compound.putString(MAID_BACKPACK_TYPE, getMaidBackpackType().getId().toString());
         compound.putBoolean(STRUCTURE_SPAWN_TAG, this.structureSpawn);
+        if (this.slashBladeArtsCooldown > 0) {
+            compound.putInt(SLASH_BLADE_ARTS_COOLDOWN_TAG, this.slashBladeArtsCooldown);
+        }
         this.configManager.addAdditionalSaveData(compound);
         this.gameRecordManager.addAdditionalSaveData(compound);
         this.favorabilityManager.addAdditionalSaveData(compound);
@@ -1493,6 +1518,9 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
         if (compound.contains(EXPERIENCE_TAG, Tag.TAG_INT)) {
             setExperience(compound.getInt(EXPERIENCE_TAG));
         }
+        this.slashBladeArtsCooldown = compound.contains(SLASH_BLADE_ARTS_COOLDOWN_TAG, Tag.TAG_INT)
+                ? Mth.clamp(compound.getInt(SLASH_BLADE_ARTS_COOLDOWN_TAG), 0, 1200)
+                : 0;
         if (compound.contains(STRUCTURE_SPAWN_TAG, Tag.TAG_BYTE)) {
             this.structureSpawn = compound.getBoolean(STRUCTURE_SPAWN_TAG);
         }
@@ -1999,12 +2027,12 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
         return miningFatigue != null ? 6 + (1 + miningFatigue.getAmplifier()) * 2 : 6;
     }
 
-    public long getSlashBladeArtsCooldownEndTick() {
-        return this.slashBladeArtsCooldownEndTick;
+    public int getSlashBladeArtsCooldown() {
+        return this.slashBladeArtsCooldown;
     }
 
-    public void setSlashBladeArtsCooldownEndTick(long tick) {
-        this.slashBladeArtsCooldownEndTick = tick;
+    public void setSlashBladeArtsCooldown(int ticks) {
+        this.slashBladeArtsCooldown = Math.max(0, ticks);
     }
 
     public long getSlashBladeClientSwingTime() {

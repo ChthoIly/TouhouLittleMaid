@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.compat.slashblade;
 
+import com.github.tartaricacid.touhoulittlemaid.api.event.MaidHurtTarget;
 import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MaidConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.TaskFeedAnimal;
@@ -11,11 +12,13 @@ import mods.flammpfeil.slashblade.registry.ComboStateRegistry;
 import mods.flammpfeil.slashblade.registry.SlashArtsRegistry;
 import mods.flammpfeil.slashblade.registry.combo.ComboState;
 import mods.flammpfeil.slashblade.slasharts.SlashArts;
+import mods.flammpfeil.slashblade.util.TargetSelector;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.common.MinecraftForge;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Set;
@@ -71,7 +74,7 @@ final class SlashBladeInnerCompat {
             }
             ComboState combo = ComboStateRegistry.REGISTRY.get().getValue(current);
             ResourceLocation next = combo == null ? null : combo.getNext(maid);
-            return isUninterruptibleSelfCombo(maid, state, current, combo, next);
+            return isUninterruptibleCombo(maid, state, current, combo, next);
         }).orElse(false);
     }
 
@@ -90,21 +93,41 @@ final class SlashBladeInnerCompat {
             ComboState combo = ComboStateRegistry.REGISTRY.get().getValue(current);
             ResourceLocation next = combo == null ? none : combo.getNext(maid);
 
-            if (tryTriggerSlashArts(maid, target, stack, state, current, combo, next, false)) {
-                return SlashBladeCompat.SlashBladeAttackResult.SLASH_ARTS;
+            if (isUninterruptibleCombo(maid, state, current, combo, next)) {
+                return SlashBladeCompat.SlashBladeAttackResult.NONE;
             }
 
-            if (current.equals(none) || combo == null || combo.getLoop() || next == null || next.equals(none)
-                    || (next.equals(current) && state.getElapsedTime(maid) >= MAX_LOCK_GUARD_TICKS)) {
-                updateTargetEntityId(state, target);
-                state.updateComboSeq(maid, resolveStartCombo(maid, state));
-                return SlashBladeCompat.SlashBladeAttackResult.COMBO;
-            } else if (!next.equals(current)) {
-                updateTargetEntityId(state, target);
-                state.progressCombo(maid);
-                return SlashBladeCompat.SlashBladeAttackResult.COMBO;
+            boolean canNativeSlashHit = canSlashBladeHitTarget(maid, target);
+            if (canNativeSlashHit) {
+                ResourceLocation sa = resolveCastableSlashArts(maid, stack, state, current, combo, next, false);
+                if (sa != null) {
+                    if (MinecraftForge.EVENT_BUS.post(new MaidHurtTarget.Pre(maid, target))) {
+                        return SlashBladeCompat.SlashBladeAttackResult.CANCELLED;
+                    }
+                    executeSlashArts(maid, target, stack, state, sa);
+                    return SlashBladeCompat.SlashBladeAttackResult.SLASH_ARTS;
+                }
             }
-            return SlashBladeCompat.SlashBladeAttackResult.NONE;
+
+            boolean shouldStartNewCombo = current.equals(none) || combo == null || combo.getLoop()
+                    || state.getElapsedTime(maid) >= MAX_LOCK_GUARD_TICKS;
+            if (!shouldStartNewCombo && (next == null || next.equals(none) || next.equals(current))) {
+                return SlashBladeCompat.SlashBladeAttackResult.NONE;
+            }
+
+            if (canNativeSlashHit && MinecraftForge.EVENT_BUS.post(new MaidHurtTarget.Pre(maid, target))) {
+                return SlashBladeCompat.SlashBladeAttackResult.CANCELLED;
+            }
+
+            updateTargetEntityId(state, target);
+            if (shouldStartNewCombo) {
+                state.updateComboSeq(maid, resolveStartCombo(maid, state));
+            } else {
+                state.progressCombo(maid);
+            }
+            return canNativeSlashHit
+                    ? SlashBladeCompat.SlashBladeAttackResult.COMBO_NATIVE_HIT
+                    : SlashBladeCompat.SlashBladeAttackResult.COMBO_FALLBACK_HURT;
         }).orElse(SlashBladeCompat.SlashBladeAttackResult.NONE);
     }
 
@@ -132,30 +155,12 @@ final class SlashBladeInnerCompat {
         }).orElse(defaultCooldown);
     }
 
-    static boolean hasRangedSlashArts(EntityMaid maid) {
-        if (!(maid.level instanceof ServerLevel) || !canUseComboTask(maid) || !isSlashArtsReady(maid)) {
-            return false;
-        }
-        ItemStack stack = maid.getMainHandItem();
-        if (!(stack.getItem() instanceof ItemSlashBlade)) {
-            return false;
-        }
-        return stack.getCapability(CapabilitySlashBlade.BLADESTATE).map(state -> {
-            sanitizeComboState(maid, state);
-            ResourceLocation none = ComboStateRegistry.NONE.getId();
-            ResourceLocation current = state.resolvCurrentComboState(maid);
-            ComboState combo = ComboStateRegistry.REGISTRY.get().getValue(current);
-            ResourceLocation next = combo == null ? none : combo.getNext(maid);
-            return resolveCastableSlashArts(maid, stack, state, current, combo, next, true) != null;
-        }).orElse(false);
-    }
-
     static boolean tryRangedSlashArts(EntityMaid maid, LivingEntity target) {
         if (!(maid.level instanceof ServerLevel) || !canUseComboTask(maid) || !isSlashArtsReady(maid)) {
             return false;
         }
         ItemStack stack = maid.getMainHandItem();
-        if (!(stack.getItem() instanceof ItemSlashBlade)) {
+        if (!(stack.getItem() instanceof ItemSlashBlade) || !canSlashBladeHitTarget(maid, target)) {
             return false;
         }
         return stack.getCapability(CapabilitySlashBlade.BLADESTATE).map(state -> {
@@ -164,7 +169,12 @@ final class SlashBladeInnerCompat {
             ResourceLocation current = state.resolvCurrentComboState(maid);
             ComboState combo = ComboStateRegistry.REGISTRY.get().getValue(current);
             ResourceLocation next = combo == null ? none : combo.getNext(maid);
-            return tryTriggerSlashArts(maid, target, stack, state, current, combo, next, true);
+            ResourceLocation sa = resolveCastableSlashArts(maid, stack, state, current, combo, next, true);
+            if (sa == null) {
+                return false;
+            }
+            executeSlashArts(maid, target, stack, state, sa);
+            return true;
         }).orElse(false);
     }
 
@@ -194,13 +204,24 @@ final class SlashBladeInnerCompat {
         }
     }
 
-    private static boolean isUninterruptibleSelfCombo(EntityMaid maid, ISlashBladeState state,
-                                                      ResourceLocation current, @Nullable ComboState combo,
-                                                      @Nullable ResourceLocation next) {
-        if (ComboStateRegistry.NONE.getId().equals(current) || combo == null || combo.getLoop()) {
+    /**
+     * 判断当前招式是否处于不可被普通起手打断的阶段：
+     * 除前摇自环（next == current）外，终结技后半段与 *_END 纳刀收招段（current != NONE 且 next == NONE）同样锁定，
+     * 等待其原生 timeout 自然完成收刀回到 NONE，避免 A4、C 等长终结技被提前腰斩重置
+     */
+    private static boolean isUninterruptibleCombo(EntityMaid maid, ISlashBladeState state,
+                                                  ResourceLocation current, @Nullable ComboState combo,
+                                                  @Nullable ResourceLocation next) {
+        ResourceLocation none = ComboStateRegistry.NONE.getId();
+        if (none.equals(current) || combo == null || combo.getLoop()) {
             return false;
         }
-        return next != null && next.equals(current) && state.getElapsedTime(maid) < MAX_LOCK_GUARD_TICKS;
+        return (next == null || next.equals(none) || next.equals(current))
+                && state.getElapsedTime(maid) < MAX_LOCK_GUARD_TICKS;
+    }
+
+    private static boolean canSlashBladeHitTarget(EntityMaid maid, LivingEntity target) {
+        return TargetSelector.getAreaAttackPredicate(0.0D).test(maid, target);
     }
 
     private static void updateTargetEntityId(ISlashBladeState state, LivingEntity target) {
@@ -226,7 +247,7 @@ final class SlashBladeInnerCompat {
 
     private static boolean isSlashArtsReady(EntityMaid maid) {
         return MaidConfig.ENABLE_MAID_SLASH_BLADE_ARTS.get()
-                && maid.level.getGameTime() >= maid.getSlashBladeArtsCooldownEndTick();
+                && maid.getSlashBladeArtsCooldown() <= 0;
     }
 
     private static boolean canCastSlashArts(EntityMaid maid, ItemStack stack, ISlashBladeState state) {
@@ -254,7 +275,7 @@ final class SlashBladeInnerCompat {
         if (rangedOnly && !isRangedSlashArts(state)) {
             return null;
         }
-        if (isUninterruptibleSelfCombo(maid, state, current, currentCombo, next)) {
+        if (isUninterruptibleCombo(maid, state, current, currentCombo, next)) {
             return null;
         }
         ResourceLocation none = ComboStateRegistry.NONE.getId();
@@ -273,14 +294,8 @@ final class SlashBladeInnerCompat {
         return sa;
     }
 
-    private static boolean tryTriggerSlashArts(EntityMaid maid, LivingEntity target, ItemStack stack, ISlashBladeState state,
-                                               ResourceLocation current, @Nullable ComboState currentCombo,
-                                               @Nullable ResourceLocation next, boolean rangedOnly) {
-        ResourceLocation sa = resolveCastableSlashArts(maid, stack, state, current, currentCombo, next, rangedOnly);
-        if (sa == null) {
-            return false;
-        }
-
+    private static void executeSlashArts(EntityMaid maid, LivingEntity target, ItemStack stack,
+                                         ISlashBladeState state, ResourceLocation sa) {
         updateTargetEntityId(state, target);
         maid.lookAt(EntityAnchorArgument.Anchor.EYES, target.getBoundingBox().getCenter());
         state.updateComboSeq(maid, sa);
@@ -291,7 +306,6 @@ final class SlashBladeInnerCompat {
         } else {
             stack.hurtAndBreak(1, maid, ItemSlashBlade.getOnBroken(stack));
         }
-        maid.setSlashBladeArtsCooldownEndTick(maid.level.getGameTime() + MaidConfig.MAID_SLASH_BLADE_ARTS_COOLDOWN.get());
-        return true;
+        maid.setSlashBladeArtsCooldown(MaidConfig.MAID_SLASH_BLADE_ARTS_COOLDOWN.get());
     }
 }
