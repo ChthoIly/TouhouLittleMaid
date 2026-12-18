@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task;
 
+import com.github.tartaricacid.touhoulittlemaid.compat.slashblade.SlashBladeCompat;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
@@ -31,15 +32,24 @@ public class MaidMeleeAttack {
                 && maid.isWithinMeleeAttackRange(target)
                 && context.get(nearestVisibleLivingEntities).contains(target)
             ) {
-                lookTarget.set(new EntityTracker(target, true));
-                maid.swing(InteractionHand.MAIN_HAND);
-                maid.doHurtTarget(target);
-                double attackSpeed = maid.getAttributeValue(Attributes.ATTACK_SPEED);
-                if (attackSpeed > 0) {
-                    attackCoolingDown.setWithExpiry(true, (long) (cooldownBetweenAttacks / attackSpeed));
-                } else {
-                    attackCoolingDown.setWithExpiry(true, cooldownBetweenAttacks);
+                if (SlashBladeCompat.isComboLocked(maid)) {
+                    return false;
                 }
+                lookTarget.set(new EntityTracker(target, true));
+                SlashBladeCompat.SlashBladeAttackResult slashBladeResult = SlashBladeCompat.tryComboAttack(maid, target);
+                maid.swing(InteractionHand.MAIN_HAND);
+                switch (slashBladeResult) {
+                    case COMBO -> maid.doSlashBladeComboHurt(target);
+                    case NONE -> maid.doHurtTarget(target);
+                    case SLASH_ARTS -> {
+                    }
+                }
+                double attackSpeed = maid.getAttributeValue(Attributes.ATTACK_SPEED);
+                long cooldown = attackSpeed > 0 ? (long) (cooldownBetweenAttacks / attackSpeed) : cooldownBetweenAttacks;
+                if (slashBladeResult.isTriggered()) {
+                    cooldown = SlashBladeCompat.getComboAttackCooldown(maid, cooldown);
+                }
+                attackCoolingDown.setWithExpiry(true, cooldown);
                 return true;
             } else {
                 return false;

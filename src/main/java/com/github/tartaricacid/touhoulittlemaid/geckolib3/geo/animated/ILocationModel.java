@@ -45,4 +45,12 @@ public interface ILocationModel {
     default List<? extends ILocationBone> headBones() {
         return Collections.emptyList();
     }
+
+    default List<? extends ILocationBone> bladeBones() {
+        return Collections.emptyList();
+    }
+
+    default List<? extends ILocationBone> sheathBones() {
+        return Collections.emptyList();
+    }
 }

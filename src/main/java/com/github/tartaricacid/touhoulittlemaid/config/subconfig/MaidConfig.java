@@ -59,6 +59,9 @@ public final class MaidConfig {
     public static ForgeConfigSpec.IntValue MAID_GUN_MEDIUM_DISTANCE;
     public static ForgeConfigSpec.IntValue MAID_GUN_NEAR_DISTANCE;
 
+    public static ForgeConfigSpec.BooleanValue ENABLE_MAID_SLASH_BLADE_ARTS;
+    public static ForgeConfigSpec.IntValue MAID_SLASH_BLADE_ARTS_COOLDOWN;
+
     public static void init(ForgeConfigSpec.Builder builder) {
         builder.push("maid");
 
@@ -189,6 +192,12 @@ public final class MaidConfig {
 
         builder.comment("Recognition distance of a maid under the gun task, Suitable for pistols and shotguns");
         MAID_GUN_NEAR_DISTANCE = builder.defineInRange("MaidGunNearDistance", 32, 0, 512);
+
+        builder.comment("Allow maids to trigger SlashBlade Slash Arts (SA) in attack task");
+        ENABLE_MAID_SLASH_BLADE_ARTS = builder.define("EnableMaidSlashBladeArts", true);
+
+        builder.comment("The cooldown (in ticks) between maid SlashBlade Slash Arts");
+        MAID_SLASH_BLADE_ARTS_COOLDOWN = builder.defineInRange("MaidSlashBladeArtsCooldown", 80, 20, 1200);
 
         builder.pop();
     }

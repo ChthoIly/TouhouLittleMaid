@@ -2,7 +2,9 @@ package com.github.tartaricacid.touhoulittlemaid.entity.task;
 
 import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
 import com.github.tartaricacid.touhoulittlemaid.api.task.IAttackTask;
+import com.github.tartaricacid.touhoulittlemaid.compat.slashblade.SlashBladeCompat;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidMeleeAttack;
+import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidSlashBladeArtsTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidUseShieldTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.item.EntityExtinguishingAgent;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
@@ -57,13 +59,17 @@ public class TaskAttack implements IAttackTask {
         BehaviorControl<EntityMaid> attackTargetTask = MaidMeleeAttack.create(20);
         MaidUseShieldTask maidUseShieldTask = new MaidUseShieldTask();
 
-        return Lists.newArrayList(
+        List<Pair<Integer, BehaviorControl<? super EntityMaid>>> tasks = Lists.newArrayList(
                 Pair.of(5, supplementedTask),
                 Pair.of(5, findTargetTask),
                 Pair.of(5, moveToTargetTask),
                 Pair.of(5, attackTargetTask),
                 Pair.of(5, maidUseShieldTask)
         );
+        if (SlashBladeCompat.isSlashBladeLoaded()) {
+            tasks.add(Pair.of(5, MaidSlashBladeArtsTask.create()));
+        }
+        return tasks;
     }
 
     @Override
@@ -73,12 +79,16 @@ public class TaskAttack implements IAttackTask {
         BehaviorControl<EntityMaid> attackTargetTask = MaidMeleeAttack.create(20);
         MaidUseShieldTask maidUseShieldTask = new MaidUseShieldTask();
 
-        return Lists.newArrayList(
+        List<Pair<Integer, BehaviorControl<? super EntityMaid>>> tasks = Lists.newArrayList(
                 Pair.of(5, supplementedTask),
                 Pair.of(5, findTargetTask),
                 Pair.of(5, attackTargetTask),
                 Pair.of(5, maidUseShieldTask)
         );
+        if (SlashBladeCompat.isSlashBladeLoaded()) {
+            tasks.add(Pair.of(5, MaidSlashBladeArtsTask.create()));
+        }
+        return tasks;
     }
 
     @Override

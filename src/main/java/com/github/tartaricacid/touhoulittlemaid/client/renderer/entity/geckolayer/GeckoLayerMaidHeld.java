@@ -42,8 +42,11 @@ public class GeckoLayerMaidHeld<T extends Mob, R extends IGeoEntityRenderer<T>> 
         }
         if (!offhandItem.isEmpty() || !mainHandItem.isEmpty()) {
             poseStack.pushPose();
-            if (!geoModel.rightHandBones().isEmpty() && !RenderFixer.isCarryOnRender(mainHandItem, buffer)) {
-                if (SlashBladeCompat.isSlashBladeItem(mainHandItem)) {
+            boolean isMainHandSlashBlade = SlashBladeCompat.isSlashBladeItem(mainHandItem);
+            if ((!geoModel.rightHandBones().isEmpty()
+                    || (isMainHandSlashBlade && (!geoModel.leftWaistBones().isEmpty() || !geoModel.bladeBones().isEmpty() || !geoModel.sheathBones().isEmpty())))
+                    && !RenderFixer.isCarryOnRender(mainHandItem, buffer)) {
+                if (isMainHandSlashBlade) {
                     SlashBladeRender.renderMaidMainhandSlashBlade(entity, geoModel, poseStack, buffer, packedLight, mainHandItem, partialTicks);
                 } else {
                     this.renderArmWithItem(entity, mainHandItem, geoModel, ItemDisplayContext.THIRD_PERSON_RIGHT_HAND, HumanoidArm.RIGHT, poseStack, buffer, packedLight);

@@ -78,12 +78,14 @@ import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.protocol.game.ClientboundAnimatePacket;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
@@ -98,6 +100,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffectUtil;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.ai.Brain;
@@ -191,6 +194,7 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
     public static final String MAID_HIDE_INVENTORY_TAG = "MaidHideInventory";
     public static final String MAID_TASK_INVENTORY_TAG = "MaidTaskInventory";
     public static final String EXPERIENCE_TAG = "MaidExperience";
+    public static final String SLASH_BLADE_ARTS_COOLDOWN_TAG = "SlashBladeArtsCooldown";
 
     // AI 超时检测
     private static final long WARNING_TIME_NANOS = Duration.ofMillis(50L).toNanos();
@@ -332,6 +336,21 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
      * 爬梯的计时器，用于在爬梯后的一段时间内禁用摔落伤害
      */
     private int climbFallDelayTicks = 0;
+
+    /**
+     * 拔刀剑剑技剩余冷却 tick（服务端递减并持久化到 NBT）
+     */
+    private int slashBladeArtsCooldown = 0;
+
+    /**
+     * 客户端最近一次收到拔刀剑挥手包的时刻，用于腰间横扫动画计时
+     */
+    private long slashBladeClientSwingTime = -1L;
+
+    /**
+     * 普通连招中由 TLM 本体直击结算的目标 ID；生成的原生剑气会将该目标排除出命中列表。
+     */
+    private int slashBladeDirectHurtTargetId = -1;
 
     protected EntityMaid(EntityType<EntityMaid> type, Level world) {
         super(type, world);
@@ -535,6 +554,8 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
                 b.onTick(this, s);
                 return false;
             });
+            // 服务端每 tick 将主手拔刀剑交给原生 inventoryTick 驱动状态机与剑技实体
+            SlashBladeCompat.tickSlashBlade(this);
         }
 
         if (YsmCompat.isInstalled() && this.isYsmModel()) {
@@ -636,6 +657,9 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
 
             this.level.getProfiler().push("maidCooldowns");
             this.cooldowns.tick();
+            if (this.slashBladeArtsCooldown > 0) {
+                this.slashBladeArtsCooldown--;
+            }
             if (this.passiveUseShieldTick > 0) {
                 // 如果没有拿着盾牌，直接取消计时，避免疯狂挥手
                 ItemStack offHandItem = this.getItemInHand(InteractionHand.OFF_HAND);
@@ -912,6 +936,18 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
 
     @Override
     public boolean doHurtTarget(Entity target) {
+        return this.doHurtTargetInternal(target, true);
+    }
+
+    /**
+     * 普通拔刀剑连招的主目标伤害入口：主目标由本体直击结算并保留完整附魔/饰品/事件链，
+     * 目标已从原生剑气排除列表移除；原版横扫的伤害已由原生剑气 areaAttack 结算，这里不再重复横扫。
+     */
+    public boolean doSlashBladeComboHurt(Entity target) {
+        return this.doHurtTargetInternal(target, false);
+    }
+
+    private boolean doHurtTargetInternal(Entity target, boolean doSweep) {
         MaidHurtTarget.Pre event = new MaidHurtTarget.Pre(this, target);
         if (MinecraftForge.EVENT_BUS.post(event)) {
             return true;
@@ -926,7 +962,9 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
         boolean result = super.doHurtTarget(target);
         if (result) {
             // 尝试使用横扫之刃
-            this.doSweepHurt(target);
+            if (doSweep) {
+                this.doSweepHurt(target);
+            }
             // 调用 hurtEnemy 来实现耐久消耗和部分其他功能
             ItemStack mainHandItem = this.getMainHandItem();
             if (target instanceof LivingEntity livingEntity) {
@@ -1370,6 +1408,9 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
         compound.putString(SCHEDULE_MODE_TAG, getSchedule().name());
         compound.putString(MAID_BACKPACK_TYPE, getMaidBackpackType().getId().toString());
         compound.putBoolean(STRUCTURE_SPAWN_TAG, this.structureSpawn);
+        if (this.slashBladeArtsCooldown > 0) {
+            compound.putInt(SLASH_BLADE_ARTS_COOLDOWN_TAG, this.slashBladeArtsCooldown);
+        }
         this.configManager.addAdditionalSaveData(compound);
         this.gameRecordManager.addAdditionalSaveData(compound);
         this.favorabilityManager.addAdditionalSaveData(compound);
@@ -1477,6 +1518,9 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
         if (compound.contains(EXPERIENCE_TAG, Tag.TAG_INT)) {
             setExperience(compound.getInt(EXPERIENCE_TAG));
         }
+        this.slashBladeArtsCooldown = compound.contains(SLASH_BLADE_ARTS_COOLDOWN_TAG, Tag.TAG_INT)
+                ? Mth.clamp(compound.getInt(SLASH_BLADE_ARTS_COOLDOWN_TAG), 0, 1200)
+                : 0;
         if (compound.contains(STRUCTURE_SPAWN_TAG, Tag.TAG_BYTE)) {
             this.structureSpawn = compound.getBoolean(STRUCTURE_SPAWN_TAG);
         }
@@ -1949,9 +1993,58 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
     }
 
     @Override
-    public void swing(InteractionHand pHand) {
-        SlashBladeCompat.swingSlashBlade(this, getItemInHand(pHand));
-        super.swing(pHand);
+    public void swing(InteractionHand pHand, boolean pUpdateSelf) {
+        if (pHand == InteractionHand.MAIN_HAND && SlashBladeCompat.isSlashBladeItem(getItemInHand(pHand))) {
+            if (this.level.isClientSide) {
+                this.slashBladeClientSwingTime = this.level.getGameTime();
+            }
+            // 双端统一绕过拔刀剑 ItemSlashBlade.onEntitySwing 的时间戳拦截，
+            // 确保连招以及畜牧任务等不更新 lastActionTime 的场景都能正常广播并播放挥手动画
+            if (!this.swinging || this.swingTime >= this.getCurrentSwingDurationCompat() / 2 || this.swingTime < 0) {
+                this.swingTime = -1;
+                this.swinging = true;
+                this.swingingArm = pHand;
+                if (this.level instanceof ServerLevel serverLevel) {
+                    ClientboundAnimatePacket packet = new ClientboundAnimatePacket(this, ClientboundAnimatePacket.SWING_MAIN_HAND);
+                    ServerChunkCache chunkSource = serverLevel.getChunkSource();
+                    if (pUpdateSelf) {
+                        chunkSource.broadcastAndSend(this, packet);
+                    } else {
+                        chunkSource.broadcast(this, packet);
+                    }
+                }
+            }
+            return;
+        }
+        super.swing(pHand, pUpdateSelf);
+    }
+
+    private int getCurrentSwingDurationCompat() {
+        if (MobEffectUtil.hasDigSpeed(this)) {
+            return 6 - (1 + MobEffectUtil.getDigSpeedAmplification(this));
+        }
+        MobEffectInstance miningFatigue = this.getEffect(MobEffects.DIG_SLOWDOWN);
+        return miningFatigue != null ? 6 + (1 + miningFatigue.getAmplifier()) * 2 : 6;
+    }
+
+    public int getSlashBladeArtsCooldown() {
+        return this.slashBladeArtsCooldown;
+    }
+
+    public void setSlashBladeArtsCooldown(int ticks) {
+        this.slashBladeArtsCooldown = Math.max(0, ticks);
+    }
+
+    public int getSlashBladeDirectHurtTargetId() {
+        return this.slashBladeDirectHurtTargetId;
+    }
+
+    public void setSlashBladeDirectHurtTargetId(int targetId) {
+        this.slashBladeDirectHurtTargetId = targetId;
+    }
+
+    public long getSlashBladeClientSwingTime() {
+        return this.slashBladeClientSwingTime;
     }
 
     @Override

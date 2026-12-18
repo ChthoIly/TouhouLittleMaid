@@ -221,6 +221,16 @@ public class MenuIntegration {
                 .setDefaultValue(32).setMin(0).setMax(512)
                 .setTooltip(Component.translatable("config.touhou_little_maid.maid.maid_gun_near_distance.tooltip"))
                 .setSaveConsumer(i -> MaidConfig.MAID_GUN_NEAR_DISTANCE.set(i)).build());
+
+        maid.addEntry(entryBuilder.startBooleanToggle(Component.translatable("config.touhou_little_maid.maid.enable_maid_slash_blade_arts"), MaidConfig.ENABLE_MAID_SLASH_BLADE_ARTS.get())
+                .setDefaultValue(MaidConfig.ENABLE_MAID_SLASH_BLADE_ARTS.getDefault())
+                .setTooltip(Component.translatable("config.touhou_little_maid.maid.enable_maid_slash_blade_arts.tooltip"))
+                .setSaveConsumer(MaidConfig.ENABLE_MAID_SLASH_BLADE_ARTS::set).build());
+
+        maid.addEntry(entryBuilder.startIntField(Component.translatable("config.touhou_little_maid.maid.maid_slash_blade_arts_cooldown"), MaidConfig.MAID_SLASH_BLADE_ARTS_COOLDOWN.get())
+                .setDefaultValue(MaidConfig.MAID_SLASH_BLADE_ARTS_COOLDOWN.getDefault()).setMin(20).setMax(1200)
+                .setTooltip(Component.translatable("config.touhou_little_maid.maid.maid_slash_blade_arts_cooldown.tooltip"))
+                .setSaveConsumer(i -> MaidConfig.MAID_SLASH_BLADE_ARTS_COOLDOWN.set(i)).build());
     }
 
     private static void chairConfig(ConfigBuilder root, ConfigEntryBuilder entryBuilder) {
