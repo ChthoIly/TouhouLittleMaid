@@ -86,7 +86,7 @@ public class SlashBladeRender {
                 BladeRenderState.renderOverrided(stack, obj, "sheath", texture, matrixStack, bufferIn, lightIn);
                 BladeRenderState.renderOverridedLuminous(stack, obj, "sheath_luminous", texture, matrixStack, bufferIn, lightIn);
                 long time = maid.level.getGameTime() - bladeState.getLastActionTime();
-                if (time < 5) {
+                if (time >= 0 && time < 5 && SlashBladeInnerCompat.isSlashing(bladeState)) {
                     float i = time + partialTicks;
                     matrixStack.translate(0, 0, -0.5 / 0.007);
                     matrixStack.mulPose(Axis.YP.rotationDegrees(60 + i * 48));
@@ -128,7 +128,7 @@ public class SlashBladeRender {
                 BladeRenderState.renderOverrided(stack, obj, "sheath", texture, matrixStack, bufferIn, lightIn);
                 BladeRenderState.renderOverridedLuminous(stack, obj, "sheath_luminous", texture, matrixStack, bufferIn, lightIn);
                 long time = maid.level.getGameTime() - bladeState.getLastActionTime();
-                if (time < 5) {
+                if (time >= 0 && time < 5 && SlashBladeInnerCompat.isSlashing(bladeState)) {
                     float i = time + partialTicks;
                     matrixStack.translate(0, 0, -0.5 / 0.007);
                     matrixStack.mulPose(Axis.YP.rotationDegrees(60 + i * 48));

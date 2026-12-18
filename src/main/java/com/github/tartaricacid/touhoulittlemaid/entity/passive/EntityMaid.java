@@ -537,6 +537,9 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
             });
         }
 
+        // 两端都推进，客户端无需等待同步即可衔接动画
+        SlashBladeCompat.tickSlashBlade(this);
+
         if (YsmCompat.isInstalled() && this.isYsmModel()) {
             if (level.isClientSide) {
                 // 触发 ysm 模型的客户端事件
@@ -1950,7 +1953,15 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
 
     @Override
     public void swing(InteractionHand pHand) {
-        SlashBladeCompat.swingSlashBlade(this, getItemInHand(pHand));
+        if (pHand == InteractionHand.MAIN_HAND) {
+            ItemStack itemInHand = getItemInHand(pHand);
+            SlashBladeCompat.swingSlashBlade(this, itemInHand);
+            // YSM 模型下由连招动画接管，客户端不再播放挥手动画，避免连招动画被它打断
+            if (level.isClientSide && YsmCompat.isInstalled() && this.isYsmModel()
+                    && SlashBladeCompat.isAttackingWithSlashBlade(this, itemInHand)) {
+                return;
+            }
+        }
         super.swing(pHand);
     }
 
